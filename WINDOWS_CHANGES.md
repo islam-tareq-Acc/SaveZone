@@ -1,3 +1,17 @@
+
+# Fresh-install package (24 Nov 2026)
+Added FIRST_RUN_Brave.cmd (Python check, opens Brave extensions page and the extension folder, then runs setup+start). Update guides removed. Launcher not executed on Windows.
+
+# Brave audio path 1.1.0, 24 November 2026
+
+- Audio now plays from an extension-origin offscreen document (`offscreen.html`, `offscreen.js`, permission `offscreen`) instead of an `<audio>` element inside the YouTube page. The page-level element loaded `http://127.0.0.1` media from an https page, which Brave's local-network permission, Shields and mixed-content rules can block.
+- `remote_audio.js` gives `content.js` an audio-like object (src, play, pause, seek, volume, muted, rate, events) backed by the offscreen element. `background.js` routes commands and events per tab and cleans up when a tab closes.
+- If the offscreen path fails before audio loads (or the browser has no offscreen API), the extension retries once with the old page-level element.
+- Chrome closes an offscreen audio page after about 30 s without audio. The proxy restores source, position, volume and speed on the next play.
+- Real-path check (below) plus validation: existing 210 pytest tests pass; syntax checks for all JS; in real Chrome 157 (Linux, Xvfb) the unpacked extension played a test tone through the offscreen page, honored volume/rate, seek (with a Range-capable server) and pause, and reported a connection failure as media error code 4. Second check: real content.js on a fake https www.youtube.com page (host-mapped to localhost) with the real engine (yt-dlp stubbed to a local tone file): status reached playing, the engine served /audio, audio came from the offscreen page and no page <audio> element existed. With the offscreen permission removed, the first load failed with media error 4 and the page-level retry played (one retry /stream call, no error card, no duplicate retry). Not tested: real YouTube, Windows, Brave itself.
+
+---
+
 # Windows repair 1.0.2, 22 November 2026
 
 This is a repair of the supplied 1.0.1 project. It is not a confirmed diagnosis of the user's computer. Windows and Brave were not available for native execution.

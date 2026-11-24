@@ -30,6 +30,11 @@
 
   let currentVideoId = null;
   let audioElement = null;
+  const root_RA = (typeof SaveZoneRemoteAudio !== 'undefined') ? SaveZoneRemoteAudio : null;
+  // Play audio from the extension's offscreen page first; fall back to a page-level
+  // <audio> element if that is unavailable or fails before the audio loads.
+  let useRemoteAudio = !!root_RA;
+  let remoteFallbackTried = false;
   let playerContainer = null;
   let isEnabled = true;
   let lastHeartbeatTime = 0;
@@ -2888,6 +2893,25 @@
     }
   }
 
+  // If the offscreen audio path fails before any audio loaded, retry once with a
+  // normal page-level <audio> element so one path failing does not end playback.
+  function fallBackToPageAudio(audioEl) {
+    if (!audioEl || !audioEl.isRemote) return false;
+    if (remoteFallbackTried) return !useRemoteAudio; // already switching
+
+    remoteFallbackTried = true;
+    useRemoteAudio = false;
+    try {
+      setIsLoading(true);
+      pendingResumeTime = audioEl.currentTime || 0;
+      loadingVideoId = currentVideoId;
+      scheduleVideoRetry(currentVideoId, 300, navigationRequestToken, activeSession?.sessionId);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Set audio source and seek to startTime reliably.
   // Rejects if the audio source fails to load.
   function setAudioSourceAndSeek(audioEl, url, startTime) {
@@ -2916,6 +2940,10 @@
         settled = true;
         audioEl.removeEventListener('loadedmetadata', onLoaded);
         audioEl.removeEventListener('error', onError);
+        if (fallBackToPageAudio(audioEl)) {
+          reject(Object.assign(new Error('Switching to page audio'), { fallback: true }));
+          return;
+        }
         const mediaCode = audioEl.error ? audioEl.error.code : 0;
         setUserFacingErrorState({
           title: 'The browser could not load audio',
@@ -2951,6 +2979,10 @@
           if (startTime > 0) audioEl.currentTime = startTime;
           resolve();
         } else {
+          if (fallBackToPageAudio(audioEl)) {
+            reject(Object.assign(new Error('Switching to page audio'), { fallback: true }));
+            return;
+          }
           reject(new Error('Audio load timeout for: ' + url));
         }
       }, 15000);
@@ -3009,7 +3041,7 @@
     }
 
     if (!audioElement) {
-      audioElement = new Audio();
+      audioElement = (useRemoteAudio && root_RA) ? new root_RA.RemoteAudio() : new Audio();
       // Listeners must close over THIS element (el), not the mutable global —
       // events can fire after the element is released and audioElement nulled.
       const el = audioElement;
@@ -3113,6 +3145,8 @@
         // Teardown artifacts (cleared src) fire a phantom Empty-src error —
         // not a real playback failure. Ignore them.
         if (!el.getAttribute('src')) return;
+        // The offscreen path already failed and a page-audio retry is scheduled.
+        if (el.isRemote && (remoteFallbackTried ? !useRemoteAudio : (el.readyState === 0 && fallBackToPageAudio(el)))) return;
         const error = el.error;
         const msg = error ? `Code ${error.code}; Message: ${error.message}` : 'Unknown error event';
         console.error(`[SaveZone:Audio:${sessionToken}] Error | code=${error?.code || 'unknown'} | msg=${msg}`);
@@ -3161,6 +3195,7 @@
         })
         .catch(e => {
           if (loadToken !== navigationRequestToken) return;
+          if (e && e.fallback) return;
           setIsLoading(false);
           debugLog('Audio source load failed:', e.message);
           logSessionError(

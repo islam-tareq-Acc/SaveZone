@@ -10,14 +10,17 @@
 </head>
 <body><main>
 <header class="hero">
-<div class="label">SAVEZONE · WINDOWS · 1.0.2</div>
+<div class="label">SAVEZONE · WINDOWS · 1.1.0</div>
 <h1>شغّل SaveZone خطوة بخطوة</h1>
 <p>إضافة لـ Chrome أو Edge أو Brave، ومعاها محرك Python بيشتغل على جهازك لتشغيل الصوت وتنزيل الملفات من YouTube.</p>
 <p class="muted">دي نسخة مشروع مجهزة لويندوز، مش برنامج EXE مستقل. مش محتاج تثبّت uv أو FFmpeg يدويًا.</p>
 </header>
 <section class="card">
 <span class="badge">التجهيز لأول مرة</span>
-<h2 style="margin-top:12px">ابدأ بالترتيب ده</h2>
+<h2 style="margin-top:12px">أسرع طريق لأول مرة (Brave)</h2>
+<ol class="steps"><li><strong>فك ضغط الملف كله في فولدر ثابت</strong> (مثلاً C:\SaveZone)، وبعدين دوس مرتين على <code>FIRST_RUN_Brave.cmd</code>.</li><li>هيفتح Brave على صفحة الإضافات وفولدر <code>extension</code>. فعّل <b>Developer mode</b> واضغط <b>Load unpacked</b> واختار فولدر extension. دي الخطوة اليدوية الوحيدة، المتصفح مش بيسمح بأتمتتها.</li><li>النافذة السوداء بتجهّز المحرك أول مرة (محتاج إنترنت وPython 3.10+) وبعدها تظهر <code>READY</code>. سيبها مفتوحة وحدّث صفحة YouTube.</li></ol>
+<p>الشرح التفصيلي تحت لو حبيت تعمل الخطوات بنفسك.</p>
+<h2>الخطوات التفصيلية</h2>
 <ol class="steps">
 <li><strong>فك ضغط الملف بالكامل في فولدر ثابت.</strong><br>مثلاً <code>C:\SaveZone</code> أو فولدر عادي داخل حسابك. متشغّلوش من جوه الـ ZIP، وبلاش Program Files. خليك محتفظ بالفولدر بعد تركيب الإضافة.</li>
 <li><strong>جهّز المتطلبات.</strong><br>Windows 10 أو 11 بنظام 64-bit، ومتصفح Chrome أو Edge أو Brave، وPython بنظام 64-bit بإصدار 3.10 أو أحدث. يفضّل Python 3.12. لو مش موجود نزّله من <a href="https://www.python.org/">python.org</a> وفعّل اختيار إضافته لـ PATH أو تثبيت Python Launcher.</li>
@@ -38,7 +41,7 @@
 </tbody></table>
 </section>
 <section class="card note">
-<h2>لو حاجة وقفت</h2><p><b>ترقية من 1.0.1:</b> اتبع <code>UPDATE_1.0.2_AR.txt</code>. احتفظ بنفس مسار فولدر الإضافة، ومتعملش Remove للإضافة، عشان تفضل إعداداتها موجودة.</p>
+<h2>لو حاجة وقفت</h2>
 <p><b>Python مش موجود:</b> ثبّته، واقفل النافذة وافتح SETUP تاني. لو Python اتنقل أو اتمسح بعد التجهيز، وقف المحرك، وامسح فولدر <code>%LOCALAPPDATA%\SaveZone\runtime</code> فقط، وبعدها شغّل SETUP تاني.</p>
 <p><b>Engine offline:</b> افتح START واستنى READY. تقدر تفتح <code>http://127.0.0.1:18743/ping</code> في المتصفح؛ لو المحرك شغال هتظهر بيانات حالته. لو ظهرت صفحة مختلفة، متقفلش عمليات عشوائية.</p>
 <p><b>Port 18743 already in use:</b> لو نسخة SaveZone قديمة مفتوحة اقفل نافذتها. اللانشر الجديد مش بيقتل برنامج تاني لمجرد إنه بيستخدم نفس البورت.</p>

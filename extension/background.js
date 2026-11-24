@@ -25,6 +25,56 @@ function apiFetch(path, options = {}) {
   return fetch(`${API_BASE}${path}`, { ...options, headers });
 }
 
+
+// ---- Offscreen audio host (keeps media requests in the extension origin) ----
+let offscreenCreating = null;
+async function hasOffscreenDocument() {
+  if (!chrome.offscreen) return false;
+  try {
+    if (chrome.runtime.getContexts) {
+      const ctx = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+      return ctx.length > 0;
+    }
+  } catch (e) { /* fall through */ }
+  return false;
+}
+async function ensureOffscreenDocument() {
+  if (!chrome.offscreen) throw new Error('Offscreen audio is not supported by this browser version');
+  if (await hasOffscreenDocument()) return;
+  if (!offscreenCreating) {
+    offscreenCreating = chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Play SaveZone audio from the local engine without the YouTube page loading local media.'
+    }).catch((e) => {
+      if (!/single offscreen|already exists/i.test(String((e && e.message) || e))) throw e;
+    }).finally(() => { offscreenCreating = null; });
+  }
+  await offscreenCreating;
+}
+function toOffscreen(payload) {
+  return chrome.runtime.sendMessage({ target: 'offscreen', ...payload });
+}
+async function handleAudioCommand(msg, sender) {
+  const tabId = sender && sender.tab ? sender.tab.id : null;
+  if (tabId === null) return { ok: false, error: 'Audio commands must come from a tab' };
+  const id = msg.op === 'probe' ? 'probe' : `${tabId}|${msg.id}`;
+  const { type, ...rest } = msg;
+  const needsDoc = msg.op === 'probe' || msg.op === 'src';
+  if (needsDoc) await ensureOffscreenDocument();
+  else if (!(await hasOffscreenDocument())) {
+    return msg.op === 'destroy' || msg.op === 'pause' || msg.op === 'props'
+      ? { ok: true } : { ok: true, lost: true };
+  }
+  const res = await toOffscreen({ ...rest, id });
+  return res || { ok: false, error: 'No response from the audio page' };
+}
+async function destroyTabAudio(tabId) {
+  try {
+    if (await hasOffscreenDocument()) await toOffscreen({ op: 'destroyPrefix', prefix: `${tabId}|` });
+  } catch (e) { /* ignore */ }
+}
+
 function isEngineUnreachableError(error) {
   if (!error || error.name === 'AbortError') return false;
   if (error instanceof TypeError) return true;
@@ -557,6 +607,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  else if (message.type === 'RA_CMD') {
+    handleAudioCommand(message, sender)
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+
+  else if (message.type === 'RA_EVT') {
+    // Event from the offscreen audio page; route it to the owning tab.
+    const sep = String(message.id || '').indexOf('|');
+    if (sep > 0 && !sender.tab) {
+      const tabId = Number(message.id.slice(0, sep));
+      chrome.tabs.sendMessage(tabId, { ...message, id: message.id.slice(sep + 1) }).catch(() => {});
+    }
+    return false;
+  }
+
   else if (message.type === 'ENGINE_FETCH') {
     // Relay engine requests for content scripts. Page-context fetches to
     // http://127.0.0.1 can be blocked by Brave's local-network/mixed-content
@@ -610,6 +677,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  destroyTabAudio(tabId);
   activeAudioTabs.delete(tabId);
   removeSessionStateForTab(tabId).catch(() => {});
 });

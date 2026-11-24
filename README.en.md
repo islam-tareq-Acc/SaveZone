@@ -4,7 +4,7 @@
 
 # SaveZone
 
-> **Windows 1.0.2:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
+> **Windows 1.1.0:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
 
 
 > 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←

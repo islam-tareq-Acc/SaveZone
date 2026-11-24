@@ -9,7 +9,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parent
 FILES = [
-    "manifest.json", "background.js", "content.js", "download_names.js",
+    "manifest.json", "background.js", "remote_audio.js", "offscreen.html", "offscreen.js", "content.js", "download_names.js",
     "popup.html", "popup.css", "popup.js", "advanced.html", "advanced.css", "advanced.js",
 ]
 FOLDERS = ["icons", "player"]
@@ -24,6 +24,7 @@ def build(destination: Path | None = None) -> Path:
         shutil.copytree(ROOT / name, dest / name, dirs_exist_ok=True)
     manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
     expected = [manifest["background"]["service_worker"], manifest["action"]["default_popup"]]
+    expected += ["offscreen.html", "offscreen.js"]
     expected += [name for entry in manifest["content_scripts"] for name in entry["js"]]
     expected += list(manifest["icons"].values())
     for name in expected:
