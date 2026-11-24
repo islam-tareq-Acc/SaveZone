@@ -2,16 +2,17 @@
   "manifest_version": 3,
   "name": "SaveZone",
   "short_name": "SaveZone",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Play YouTube through a local audio engine, download audio/video and playlists, and hide distractions with Focus Mode.",
-  "author": "Abdelrahman Zaki",
+  "author": "Islam Tarek (based on SaveZone by Abdelrahman Zaki, MIT)",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
     "tabs",
     "downloads",
-    "offscreen"
+    "offscreen",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "*://*.youtube.com/*",
@@ -47,5 +48,6 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8ttYj0isnR9zJCFQ2x/mDsmQWRtkMZABhiozbuPSGN1FEXzJgvnsFp6kxvy1CVQi9GVTLqbY6Ye2eoBhxFXxpuqxK+2Go6FZh3MTXQdJ2gylo3VT1mBEhaePoeTrh/mrYzkZuZVvOhjKNivbOIvh4PlepOWgouLGmR0K7icvFU8rk8yG2726t9o825YrlmEF8PceFlbGO/28JyyuHK0pHGXuXGN7Zg2O1yGYxG5E9UqcscXM8oxLK6PfqJfK1NS44l0JAvv7uLhRh+hTias9f2xAxlDT/reTz95cu9LruscCE4BG/XGQIpIwYVe6Hrne6km50XXzJp9T3YunOdNocwIDAQAB"
 }

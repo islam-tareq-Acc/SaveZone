@@ -130,3 +130,12 @@ Re-run setup after a dependency change. Do not overwrite an existing user's runt
 - Sleep timer in the mini-player: 15-120 min or end of video, fades out then pauses.
 - If a caption cannot be fetched, the download retries without subtitles so the media still saves.
 - Not verified on real Windows/Brave: the PowerShell folder dialog and real YouTube captions.
+
+## 1.3.0
+- Engine runs in the background with no window: hidden_launcher.vbs starts pythonw.exe (START_SaveZone.cmd, FIRST_RUN_Brave.cmd, optional sign-in shortcut).
+- The extension starts the engine itself when it is offline, through a native messaging host (native_host.py/.bat, registered per-user in HKCU for Brave, Chrome and Edge by FIRST_RUN_Brave.cmd (RegisterHost) and START_SaveZone.cmd). The extension ID is fixed by the manifest key.
+- STOP_SaveZone.cmd stops the engine until the extension needs it again. DISABLE_StartAtLogin.cmd removes sign-in start and the host registration.
+- Credit: popup footer shows "Enhanced by Islam Tarek" with the upstream author kept as "Based on SaveZone by Abdelrahman Zaki (MIT)". LICENSE is unchanged; NOTICE.txt added.
+- Not verified on real Windows/Brave: pythonw hidden start, the registry registration, Brave honoring the native host, and a possible brief console flash from native_host.bat.
+- Sign-in start is optional only (ENABLE_StartAtLogin.cmd). DISABLE_AutoStart_Completely.cmd stops the engine and removes both sign-in start and the browser host.
+- The extension ID is now fixed by a manifest key (it differs from an older unpacked install): remove the old copy in brave://extensions and Load unpacked the new extension folder.

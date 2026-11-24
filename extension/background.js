@@ -19,10 +19,79 @@ const LAST_ACTIVE_SESSION_TAB_KEY = 'lastActiveSessionTabId';
 // Track which tabs currently have SaveZone audio active in memory for fast routing.
 let activeAudioTabs = new Map(); // tabId -> { videoId, title, isPlaying, tabId, updatedAt }
 
+// ---- Engine auto-start (native messaging host, no visible window) ----
+const NATIVE_HOST = 'com.savezone.launcher';
+let ensureEnginePromise = null;
+let lastEnsureFailureAt = 0;
+
+async function pingEngine() {
+  try {
+    const r = await fetch(`${API_BASE}/ping`, { cache: 'no-store' });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+function startEngineViaNative() {
+  return new Promise((resolve) => {
+    let port;
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { port && port.disconnect(); } catch (e) { /* already closed */ }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), 35000);
+    try {
+      port = chrome.runtime.connectNative(NATIVE_HOST);
+    } catch (e) {
+      finish({ ok: false, reason: 'native_unavailable' });
+      return;
+    }
+    port.onMessage.addListener((m) => finish(m && typeof m === 'object' ? m : { ok: false, reason: 'bad_reply' }));
+    port.onDisconnect.addListener(() => {
+      const err = chrome.runtime.lastError;
+      finish({ ok: false, reason: err ? err.message : 'disconnected' });
+    });
+    try { port.postMessage({ cmd: 'start' }); } catch (e) { finish({ ok: false, reason: 'post_failed' }); }
+  });
+}
+
+function ensureEngine() {
+  if (ensureEnginePromise) return ensureEnginePromise;
+  ensureEnginePromise = (async () => {
+    if (await pingEngine()) return { ok: true, already: true };
+    // Do not hammer the host when it is not installed or the runtime is broken.
+    if (Date.now() - lastEnsureFailureAt < 20000) return { ok: false, reason: 'recently_failed' };
+    const result = await startEngineViaNative();
+    if (!result.ok) {
+      lastEnsureFailureAt = Date.now();
+      return result;
+    }
+    for (let i = 0; i < 30; i += 1) {
+      if (await pingEngine()) return { ok: true, started: true };
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    lastEnsureFailureAt = Date.now();
+    return { ok: false, reason: 'engine_did_not_answer' };
+  })().finally(() => { ensureEnginePromise = null; });
+  return ensureEnginePromise;
+}
+
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set('X-SaveZone-Auth', API_AUTH_TOKEN);
-  return fetch(`${API_BASE}${path}`, { ...options, headers });
+  const doFetch = () => fetch(`${API_BASE}${path}`, { ...options, headers });
+  return doFetch().catch(async (error) => {
+    if (error instanceof TypeError) {
+      const started = await ensureEngine();
+      if (started.ok) return doFetch();
+    }
+    throw error;
+  });
 }
 
 
@@ -233,6 +302,10 @@ function extractVideoId(url) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message && message.type === 'ENSURE_ENGINE') {
+    ensureEngine().then(sendResponse, (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
+    return true;
+  }
   if (message.type === 'REGISTER_AUDIO_TAB') {
     const tabId = sender.tab?.id;
     if (tabId == null) {
@@ -681,3 +754,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   activeAudioTabs.delete(tabId);
   removeSessionStateForTab(tabId).catch(() => {});
 });
+
+
+// Bring the engine up as soon as the browser starts, so it is ready before the first video.
+chrome.runtime.onStartup.addListener(() => { ensureEngine().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { ensureEngine().catch(() => {}); });

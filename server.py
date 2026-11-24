@@ -286,7 +286,7 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
 async def ping():
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.2.0-windows"}
+            "version": "1.3.0-windows"}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:

@@ -23,6 +23,11 @@ import uuid
 
 PROJECT_DIR = Path(__file__).resolve().parent
 
+# pythonw.exe (background mode) has no console: stdout/stderr are None.
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+
 
 def default_state_dir() -> Path:
     if os.environ.get("SAVEZONE_DATA_DIR"):
@@ -243,10 +248,16 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
             env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
                        ENGINE_MODE="service" if service else "manual",
                        SAVEZONE_INSTANCE_ID=instance)
-            kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+            kwargs = {"start_new_session": True}
+            child_python = sys.executable
+            if os.name == "nt":
+                # Never show a console window for the engine, even when launched hidden.
+                kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+                if child_python.lower().endswith("pythonw.exe"):
+                    child_python = child_python[:-len("pythonw.exe")] + "python.exe"
             with (state_dir / "engine.log").open("a", encoding="utf-8") as engine_log:
                 child = subprocess.Popen(
-                    [sys.executable, "-B", "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
+                    [child_python, "-B", "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
                      "--port", str(port), "--no-access-log", "--timeout-graceful-shutdown", "8"],
                     cwd=PROJECT_DIR, env=env, stdout=engine_log, stderr=subprocess.STDOUT, **kwargs)
                 state["engine_pid"] = child.pid
@@ -260,7 +271,7 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
                         break
                     time.sleep(0.25)
                 if ready:
-                    print("READY. Keep this window open. Stop with Ctrl+C or STOP_SaveZone.cmd.", flush=True)
+                    print("READY. Stop with Ctrl+C (if this window is visible) or STOP_SaveZone.cmd.", flush=True)
                     logger.info("Engine ready")
                     (state_dir / "engine.alert").unlink(missing_ok=True)
                     failures = 0

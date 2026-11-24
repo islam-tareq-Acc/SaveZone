@@ -1,0 +1,6 @@
+SaveZone for Windows (enhanced edition) by Islam Tarek:
+https://www.linkedin.com/in/islam-tareq-acc
+
+This package is based on SaveZone by Abdelrahman Zaki, released under the MIT
+License. The original copyright notice and license text are kept unchanged in
+the LICENSE file and must stay with every copy of this software.

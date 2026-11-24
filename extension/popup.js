@@ -25,10 +25,42 @@ let lastEngineOfflineToastAt = 0;
 
 // ── Helpers ──────────────────────────────────────────────
 
+let engineAutoStart = null;
+
+function autoStartEngine() {
+  if (engineAutoStart) return engineAutoStart;
+  const statusEl = document.getElementById('headerStatus');
+  const statusText = statusEl?.querySelector('.status-text');
+  if (statusEl && statusText) {
+    statusEl.style.display = 'flex';
+    statusEl.className = 'header-status disconnected';
+    statusText.textContent = 'Starting engine...';
+  }
+  engineAutoStart = new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'ENSURE_ENGINE' }, (reply) => {
+        void chrome.runtime.lastError;
+        resolve(reply || { ok: false, reason: 'no_reply' });
+      });
+    } catch (e) {
+      resolve({ ok: false, reason: 'no_background' });
+    }
+  }).finally(() => { setTimeout(() => { engineAutoStart = null; }, 15000); });
+  return engineAutoStart;
+}
+
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set('X-SaveZone-Auth', API_AUTH_TOKEN);
-  return fetch(`${API_BASE}${path}`, { ...options, headers })
+  const doFetch = () => fetch(`${API_BASE}${path}`, { ...options, headers });
+  return doFetch()
+    .catch(async (error) => {
+      if (isEngineUnreachableError(error)) {
+        const started = await autoStartEngine();
+        if (started && started.ok) return doFetch();
+      }
+      throw error;
+    })
     .then((response) => {
       setEngineConnectivity(true);
       return response;
@@ -73,7 +105,7 @@ function setEngineConnectivity(isOnline, options = {}) {
   if (notify) {
     const now = Date.now();
     if (now - lastEngineOfflineToastAt > ENGINE_OFFLINE_TOAST_COOLDOWN_MS) {
-      showToast('Local engine is offline. Start it, then try again.', 'error', 4500);
+      showToast('Engine could not start by itself. Run START_SaveZone.cmd once.', 'error', 4500);
       lastEngineOfflineToastAt = now;
     }
   }

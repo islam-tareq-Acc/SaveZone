@@ -1,7 +1,7 @@
 # SaveZone Windows entry point. Compatible with Windows PowerShell 5.1.
 [CmdletBinding()]
 param(
-    [ValidateSet('Setup', 'Start', 'Stop', 'Doctor', 'Install', 'Uninstall')]
+    [ValidateSet('Setup', 'Start', 'Background', 'Stop', 'Doctor', 'Install', 'Uninstall', 'RegisterHost', 'DisableAll')]
     [string]$Action = 'Start',
     [switch]$NoSetup,
     [switch]$Service
@@ -18,6 +18,49 @@ $Stamp = Join-Path $VenvDir 'savezone-requirements.sha256'
 $Supervisor = Join-Path $Project 'windows_supervisor.py'
 $Startup = [Environment]::GetFolderPath('Startup')
 $Shortcut = Join-Path $Startup 'SaveZone Engine.lnk'
+$HiddenLauncher = Join-Path $Project 'hidden_launcher.vbs'
+$HostName = 'com.savezone.launcher'
+$ExtensionId = 'mbjggcpmibennbgaghcfianjiohopfkd'
+$HostKeys = @(
+    'HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\' + $HostName,
+    'HKCU:\Software\Google\Chrome\NativeMessagingHosts\' + $HostName,
+    'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\' + $HostName
+)
+
+function Wait-Engine([int]$Seconds) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $r = Invoke-WebRequest -Uri 'http://127.0.0.1:18743/ping' -UseBasicParsing -TimeoutSec 2
+            if (($r.Content | ConvertFrom-Json).status -eq 'ok') { return $true }
+        } catch { }
+        Start-Sleep -Milliseconds 700
+    }
+    return $false
+}
+
+function Register-NativeHost {
+    New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+    $manifestPath = Join-Path $DataDir ($HostName + '.json')
+    $manifest = [ordered]@{
+        name = $HostName
+        description = 'Starts the SaveZone local engine in the background'
+        path = (Join-Path $Project 'native_host.bat')
+        type = 'stdio'
+        allowed_origins = @('chrome-extension://' + $ExtensionId + '/')
+    }
+    [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+    foreach ($key in $HostKeys) {
+        New-Item -Path $key -Force | Out-Null
+        Set-ItemProperty -Path $key -Name '(default)' -Value $manifestPath
+    }
+}
+
+function Unregister-NativeHost {
+    foreach ($key in $HostKeys) {
+        if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
+    }
+}
 
 function Find-BasePython {
     foreach ($candidate in @('py', 'python', 'python3')) {
@@ -66,7 +109,7 @@ function Setup-Runtime {
         if ($LASTEXITCODE -ne 0) { throw 'Engine self-check failed. Read the error above.' }
     } finally { Pop-Location }
     (Get-FileHash -LiteralPath $Requirements -Algorithm SHA256).Hash | Set-Content -LiteralPath $Stamp -Encoding ASCII
-    Write-Host 'SETUP COMPLETE. Load the extension folder in Chrome/Edge, then run START_SaveZone.cmd.' -ForegroundColor Green
+    Write-Host 'SETUP COMPLETE.' -ForegroundColor Green
 }
 
 try {
@@ -84,6 +127,32 @@ try {
             if ($Service) { $arguments += '--service' }
             & $Python @arguments
             exit $LASTEXITCODE
+        }
+        'RegisterHost' {
+            Register-NativeHost
+            Write-Host 'Browser auto-start registered: the extension can start the hidden engine when it is offline. No sign-in entry was added.'
+        }
+        'DisableAll' {
+            if (Test-Path -LiteralPath $Python) { & $Python -B $Supervisor stop --state-dir $DataDir | Out-Host }
+            if (Test-Path -LiteralPath $Shortcut) { Remove-Item -LiteralPath $Shortcut -Force }
+            Unregister-NativeHost
+            Write-Host 'Engine stopped. Sign-in start and browser auto-start are both removed.'
+            Write-Host 'Use START_SaveZone.cmd or FIRST_RUN_Brave.cmd to turn background mode on again.'
+        }
+        'Background' {
+            if (-not (Test-Runtime)) {
+                if ($NoSetup) { throw 'The runtime needs setup or repair. Run FIRST_RUN_Brave.cmd or SETUP_Windows.cmd first.' }
+                Setup-Runtime
+            }
+            Register-NativeHost
+            if (Wait-Engine 1) {
+                Write-Host 'SaveZone is already running in the background.'
+            } else {
+                Start-Process -FilePath 'wscript.exe' -ArgumentList ('//B //Nologo "' + $HiddenLauncher + '"') -WindowStyle Hidden
+                if (Wait-Engine 40) { Write-Host 'SaveZone is running in the background (no window). Stop it with STOP_SaveZone.cmd.' -ForegroundColor Green }
+                else { throw 'The engine did not answer within 40 seconds. Run DIAGNOSE_Windows.cmd.' }
+            }
+            exit 0
         }
         'Stop' {
             if (-not (Test-Path -LiteralPath $Python)) {
@@ -112,15 +181,21 @@ try {
             if (-not (Test-Runtime)) { Setup-Runtime }
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut($Shortcut)
-            $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $entry = Join-Path $Project 'windows.ps1'
-            $link.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $entry + '" -Action Start -NoSetup -Service'
+            $link.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+            $link.Arguments = '//B //Nologo "' + $HiddenLauncher + '"'
             $link.WorkingDirectory = $Project
             $link.WindowStyle = 7
-            $link.Description = 'SaveZone local engine (current user, starts minimized at sign-in)'
+            $link.Description = 'SaveZone local engine (current user, starts hidden at sign-in)'
             $link.Save()
-            Write-Host 'Enabled for your next Windows sign-in, with a minimized window. No administrator rights needed.'
-            Write-Host 'Use START_SaveZone.cmd if you also want to start it now. Keep this project folder in place.'
+            Register-NativeHost
+            Write-Host 'Start at sign-in enabled (hidden, no window).'
+            if (Wait-Engine 1) { Write-Host 'The engine is already running.' }
+            else {
+                Start-Process -FilePath 'wscript.exe' -ArgumentList ('//B //Nologo "' + $HiddenLauncher + '"') -WindowStyle Hidden
+                if (Wait-Engine 40) { Write-Host 'The engine is running now, in the background.' -ForegroundColor Green }
+                else { Write-Host 'The engine did not answer yet. Run DIAGNOSE_Windows.cmd if the extension still says offline.' -ForegroundColor Yellow }
+            }
+            Write-Host 'Keep this project folder in place. No administrator rights were needed.'
         }
         'Uninstall' {
             if (Test-Path -LiteralPath $Shortcut) { Remove-Item -LiteralPath $Shortcut -Force }
@@ -133,8 +208,8 @@ try {
                     Remove-Item -LiteralPath $legacy -Force
                 }
             }
-            Write-Host 'Start at sign-in disabled. Downloads, settings and runtime were kept.'
-            Write-Host 'Use STOP_SaveZone.cmd to stop a running engine.'
+            Write-Host 'Start at sign-in disabled. The browser extension can still start the engine when needed.'
+            Write-Host 'To turn off ALL automatic starting, run DISABLE_AutoStart_Completely.cmd. Downloads and settings were kept.'
         }
     }
     exit 0
