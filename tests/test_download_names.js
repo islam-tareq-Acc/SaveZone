@@ -1,0 +1,21 @@
+// Run with: node tests/test_download_names.js
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const context = {};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'download_names.js'), 'utf8'), context);
+const safe = context.saveZoneSafeTitle;
+assert.equal(safe('محاضرة في المحاسبة'), 'محاضرة في المحاسبة');
+assert.equal(safe('  hello.  '), 'hello');
+assert.equal(safe('a/b\\c:d*e?f"g<h>i|j\u0000'), 'a_b_c_d_e_f_g_h_i_j_');
+assert.equal(safe('NUL'), '_NUL');
+assert.equal(safe('con.mp4'), '_con.mp4');
+assert.equal(safe('LPT1'), '_LPT1');
+assert.equal(safe(''), 'YouTube Video');
+assert.ok(safe('x'.repeat(200)).length <= 120);
+const emojiTitle = safe('x'.repeat(119) + '🎧');
+assert.doesNotThrow(() => encodeURIComponent(emojiTitle));
+assert.ok(emojiTitle.length <= 120);
+console.log('10 filename checks passed');

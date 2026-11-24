@@ -1,0 +1,36 @@
+name: Windows runtime regression
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-runtime:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the locked Python environment
+        run: uv sync --locked --python 3.12
+      - name: Parse PowerShell launchers
+        shell: powershell
+        run: |
+          Get-ChildItem *.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { throw ($errors | Out-String) }
+          }
+      - name: Test real runtime and API behavior on Windows
+        run: uv run --locked pytest tests/test_windows_runtime.py tests/test_playlist.py
+      - name: Test filename handling
+        run: node tests/test_download_names.js
+      - name: Rebuild the load-unpacked folder
+        run: uv run --locked python -B build_extension.py

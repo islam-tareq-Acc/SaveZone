@@ -1,0 +1,139 @@
+<p align="center">
+  <img src="icons/icon128.svg" width="128" height="128" alt="SaveZone Logo">
+</p>
+
+# SaveZone
+
+> **Windows 1.0.2:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
+
+
+> 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←
+
+SaveZone is a Chrome (Chromium) extension that:
+- Plays YouTube as **audio-only** (less bandwidth + less CPU/GPU)
+- Downloads audio/video using a **local engine** (no paid servers)
+
+Key features:
+- In-page controls on YouTube (quick toggle + download button)
+- Global default mode (Audio ON/OFF) with per-tab override
+- Audio player overlay (play/pause, seek, speed, volume)
+- Download manager (audio-only or video; basic + advanced format selection)
+- **Full-playlist downloads** — one click downloads every video in order into a numbered folder named after the playlist; the batch lives in the engine, so closing the browser doesn't stop it
+- Merge video + audio formats into a single file when needed (FFmpeg via local engine)
+- Focus Mode options (hide comments/sidebar/shorts/end screens)
+
+The local engine runs on `http://127.0.0.1:18743`.
+
+> Inspired by [youtube-audio-mode](https://github.com/devahmedadli/youtube-audio-mode) by [Ahmed Nasser](https://github.com/devahmedadli).
+
+---
+
+## Requirements
+
+- Chromium browser (Chrome / Edge / Brave / Arc)
+- Python **3.10+** (64-bit Python 3.12 recommended on Windows)
+- Optional but recommended: `uv` (package manager)
+- Network access on first setup (to install dependencies via `uv sync`, or bootstrap `uv`)
+- Dependency versions are pinned in `uv.lock` — `uv sync` installs the exact known-good set (verified with `yt-dlp 2026.10.26` on 2026-11-05)
+
+---
+
+## Install
+
+### 1) Load the extension
+
+1. Open `chrome://extensions`
+2. Enable Developer mode
+3. Click “Load unpacked”
+4. Select this project folder
+
+### 2) Start the engine
+
+Quick start (with health monitoring / auto-restart):
+- Mac/Linux: `./run_engine.sh`
+- Windows PowerShell: `.\run_engine.ps1`
+
+One-shot foreground (for debugging):
+- Mac/Linux: `./start_audio_engine.sh` or `./run_engine.sh --foreground`
+
+Install as a persistent service:
+- Mac/Linux: `./start_audio_engine.sh --install`
+- Uninstall: `./start_audio_engine.sh --uninstall`
+- Preflight checks: `./start_audio_engine.sh --doctor`
+
+Windows:
+- Temporary: double-click `start_audio_engine.bat`
+- Persistent/uninstall: `start_audio_engine.bat --install` / `start_audio_engine.bat --uninstall`
+
+Linux service notes:
+- Uses `systemd --user` when available.
+- Otherwise falls back to user autostart (cron `@reboot` or XDG desktop autostart).
+
+Offline/locked-down machines:
+- Build the venv once on a machine with network: `uv sync --no-dev`
+- Copy the project (including `.venv`) to the target machine
+- Start without syncing:
+  - Mac/Linux: `./start_audio_engine.sh --no-sync`
+  - Windows: `start_audio_engine.bat --no-sync`
+
+---
+
+## Use
+
+- Open a YouTube video
+- Use the extension UI / in-page controls to enable audio-only mode
+- `Global Extension Enable` sets the default mode for newly opened tabs
+- The main popup toggle and in-page toggle are per-tab controls and can override global mode for that tab only
+- Changing global mode does not force-change currently open tabs
+- If global mode is ON, per-tab toggle is ON by default (unless that tab has a manual override)
+- Example: set global ON, then turn one tab OFF to watch video normally in that tab only
+- Example: set global OFF, then turn one tab ON to enable audio mode only in that tab
+- Use the download UI to fetch audio/video formats
+- Videos inside a playlist show a **"Download full playlist"** button — the kind (audio/video) follows the sub-tab you're on, videos download in order into their own folder, and closing the popup doesn't stop the batch
+
+---
+
+## Troubleshooting
+
+- “Engine offline” in the extension: start the engine (`./start_audio_engine.sh`) or install it (`./start_audio_engine.sh --install`).
+- Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `start_audio_engine.bat --uninstall`) or free the port.
+- `uv` not found:
+  - Install `uv` yourself, or
+  - Bootstrap it:
+    - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
+    - Windows: `start_audio_engine.bat --bootstrap-uv` (requires PowerShell + network)
+- Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). Update the pinned `yt-dlp` and restart the engine:
+  ```bash
+  uv lock --upgrade-package yt-dlp && uv sync --no-dev
+  # then restart the engine (e.g. systemctl --user restart youtube-audio-engine)
+  ```
+  Until an update lands, the engine automatically falls back to the always-accessible 360p source, so downloads keep working (with ffmpeg audio extraction for audio-only requests).
+- Downloads not starting: confirm the engine is running and check `engine.log` (firewall/antivirus can block localhost on some systems).
+
+Logs:
+- Engine output: `engine.log`
+- Restart monitor: `restart.log`
+
+---
+
+## Architecture (high-level)
+
+- Chrome MV3 extension (popup UI + content scripts on YouTube)
+- Local FastAPI/uvicorn engine on `127.0.0.1:18743` (`yt-dlp`, FFmpeg via `imageio-ffmpeg`):
+  - `/stream/{id}` — resolves a playback source and returns a localhost `play_url`
+  - `/audio/{id}` — streams audio to the browser **through localhost**: browsers block direct googlevideo requests from extension contexts, and DASH audio arrives as fragmented MP4 that a plain `<audio>` element cannot decode
+  - Streaming always uses the muxed progressive format (itag 18, via the android client) — the most reliably accessible source
+  - Downloads use the user's requested quality and automatically fall back to itag 18 (with ffmpeg audio extraction) if YouTube blocks access again
+  - `/start_download` + `/downloads/*` — the download manager (progress, pause/resume/cancel, history)
+
+---
+
+## Development
+
+- Run tests: `uv run pytest`
+
+---
+
+## License
+
+See [LICENSE](LICENSE) for details.

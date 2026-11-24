@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+
+# ui-ux-pro-max-skill (separate repo, not included)
+ui-ux-pro-max-skill/
+
+# Scratch/experimental scripts
+scratch/
+
+# Logs
+*.log
+engine.log
+
+# Runtime artifacts
+engine.pid
+engine.alert
+engine.lock
+
+# Test artifacts
+.pytest_cache/
+
+# Tooling caches / generated
+.ruff_cache/
+.opencode/
+.token-savior-cache.json

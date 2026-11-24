@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Syntax-check extension JS
+        # node --check parses each file — a missing brace once shipped in
+        # 38ee4c9 and killed the whole content script; this catches that.
+        run: |
+          set -e
+          mapfile -d '' files < <(find . -name "*.js" \
+            -not -path "./.venv/*" \
+            -not -path "./.git/*" \
+            -not -path "./.zcode/*" \
+            -not -path "./node_modules/*" \
+            -print0)
+          for f in "${files[@]}"; do
+            echo "checking $f"
+            node --check "$f"
+          done
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Compile-check server
+        run: uv run python -m py_compile server.py
+
+      - name: Run tests
+        run: uv run pytest

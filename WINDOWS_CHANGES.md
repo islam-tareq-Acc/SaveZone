@@ -1,0 +1,111 @@
+# Windows repair 1.0.2, 22 November 2026
+
+This is a repair of the supplied 1.0.1 project. It is not a confirmed diagnosis of the user's computer. Windows and Brave were not available for native execution.
+
+## Confirmed defects and changes
+
+- The connect probe previously treated every result except three refusal codes as proof of an occupied port. It now reports listening, refused, or unknown, with the raw error code. Only a successful connection blocks startup. On an inconclusive probe, uvicorn's own bind decides whether it can start. An unrelated listener is never killed.
+- Blocking yt-dlp extraction in `/stream`, `/formats` and `/playlist/info` ran on the API event loop. These handlers now run in FastAPI's worker pool, so a slow stream lookup does not freeze `/ping`. This removes a cause of false supervisor health failures.
+- The audio proxy discarded the extractor's HTTP headers and replaced its User-Agent. The selected headers are now preserved in the engine cache and used for the upstream request, together with the client's Range. Local auth, Host, Origin and conflicting Range headers are not forwarded. Extractor headers are not sent to the quality-menu JSON response.
+- URL-less and manifest-only formats are no longer selected as directly proxyable media. The non-WebM quality list no longer duplicates every entry.
+- The content-script relay now treats a status-zero response as a connection failure instead of a generic extraction failure. Server error details and browser media error codes are visible. Diagnostic strings are assigned using `textContent`, never interpolated as HTML.
+- Extraction and upstream failures are recorded in the engine log. `doctor` retains HTTP/TCP failure details instead of returning empty objects. `SAVEZONE_REPORT.cmd` produces a separate, reviewable text report with listener identity and recent logs. It does not stop processes or change settings.
+- The extension version is 1.0.2. The in-place Arabic upgrade guide preserves the existing extension path and avoids removing the extension or deleting user data. Dependencies are unchanged.
+
+## Validation performed for 1.0.2
+
+- Before repair, six new regression cases failed: three ambiguous socket-error codes, health blocked by slow extraction, lost cached extractor headers, and replaced upstream User-Agent.
+- After repair, 210 pytest tests passed on Linux with Python 3.10.12 and 3.12.16. This includes 12 new incident-regression cases. A real uvicorn child starts and stops when the pre-check is inconclusive. Existing occupied-port, duplicate-start, crash-restart and stop-safety tests still pass.
+- The slow-extraction regression holds extraction for 1.5 seconds while requiring `/ping` to return within 0.75 seconds.
+- Three JavaScript transport cases passed: offline, blocked network, and a real HTTP error response. The existing 10 filename assertions and syntax checks for shipped JavaScript passed.
+- Actual unpacked extension service worker and popup loaded in Chromium 159 on Linux without popup page errors. The actual revised error-card function was rendered in a local fixture and inspected. A diagnostic string containing HTML stayed text. This is not a live YouTube playback test.
+- The updated Arabic guide was rendered and inspected at desktop and mobile widths. No horizontal overflow was detected.
+- All three PowerShell files parsed with PowerShell 7.7 on Linux. This is syntax validation, not Windows PowerShell 5.1 execution.
+
+## Still required
+
+The actual Windows report, engine READY result, and audio retry are still needed to settle this incident. No live YouTube playback or download is claimed. Native Windows startup, file locking and stop signals, and Brave local-network behavior remain unverified here. Do not disable protection globally or stop arbitrary processes to hide the failure.
+
+Brave's local-network permission differs by version. Newer builds separate it from Shields. If the engine is healthy but browser audio fails, inspect YouTube's site-specific permission. Granting that permission allows the website to reach local services, not only SaveZone. Do not prescribe old flags or an old settings URL without checking the browser version.
+
+References for the diagnostic distinctions:
+- Microsoft Winsock error meanings: https://learn.microsoft.com/en-us/windows/win32/winsock/windows-sockets-error-codes-2
+- Brave local-network permission change: https://github.com/brave/brave-browser/issues/51843
+- Earlier Brave permission explanation, historical: https://brave.com/privacy-updates/27-localhost-permission/
+
+The following section records the previous 1.0.1 preparation, not additional 1.0.2 testing.
+
+---
+
+# SaveZone Windows preparation, 1.0.1
+
+Prepared from the supplied SaveZone source archive on 2026-11-22. Original author credits and license are retained. This is an editable project, not a signed installer or a standalone EXE.
+
+## Start on Windows
+
+Target: Windows 10/11 x64, Chrome or Edge, 64-bit Python 3.10 or newer. Python 3.12 is recommended. Internet is needed for first setup and for YouTube playback/downloads.
+
+1. Extract the entire archive to a normal writable, permanent folder.
+2. Run `SETUP_Windows.cmd`. Wait for `SETUP COMPLETE`.
+3. In `chrome://extensions` or `edge://extensions`, enable Developer mode, choose Load unpacked and select the **extension** subfolder. Disable an older loaded copy first.
+4. Run `START_SaveZone.cmd`. Wait for `READY`. Keep the window open, then refresh the YouTube page.
+5. Use `STOP_SaveZone.cmd` to stop. Finish downloads first.
+
+The illustrated Arabic guide is `START_HERE_AR.html`; a plain-text guide is `README_WINDOWS_AR.txt`.
+
+Optional: `ENABLE_StartAtLogin.cmd` creates a current-user Startup shortcut for the next sign-in. It starts minimized, not as a Windows system service. `DISABLE_StartAtLogin.cmd` removes it. No startup item is installed merely by extracting the archive or running setup.
+
+## Changes
+
+- Replaced the Windows batch/PowerShell startup chain. The original wrapper disabled its own monitoring loop during entry, tracked a command-shell PID instead of the engine process, and used a detached PowerShell job that could not reliably outlive its parent.
+- Added a standard-library Python supervisor with an OS-backed single-instance lock, actual child-process ownership, engine/instance-aware health checks, bounded restarts, a stop request tied to the running instance, and readable logs.
+- A busy port is reported, never used as permission to kill an unrelated process. Stale PID files do not cause a process kill.
+- Fixed restart checks so a recently closed listening socket does not look like a conflicting server merely because of TCP TIME_WAIT.
+- Removed the need to install or bootstrap `uv` for Windows use. The setup uses Python's built-in `venv` and pip with a hash-locked requirements export.
+- Kept the Python environment and logs in `%LOCALAPPDATA%\SaveZone`, away from the extension files. Setup verifies imports, middleware creation and the packaged FFmpeg executable. Normal start reuses a valid runtime, without installing dependencies each time.
+- Added a clean `extension` subfolder and a repeatable `build_extension.py` script. Only browser assets go there. Edit the root sources, then run this script before reloading the extension.
+- Switched Windows settings to `%APPDATA%\SaveZone`, with a fallback reader for the old `.config\savezone` settings. Empty/invalid settings no longer silently select the project directory.
+- Resolve Windows' configured Downloads folder, including redirected Downloads, with the user-home Downloads folder as fallback.
+- Added Windows-safe download title handling while retaining Arabic/Unicode text; handle reserved device names, illegal characters, trailing dots/spaces and long titles. Avoid splitting emoji surrogate pairs.
+- Added Windows filename handling and a filename-length limit to the downloader. Enabled normal TLS certificate verification instead of disabling it, and bounded extractor socket timeouts/retries.
+- Raised the declared Python minimum to 3.10, consistent with the existing union-type syntax. The Docker base now uses Python 3.12 for that consistency. Docker was not built as part of this task.
+- Corrected the extension's in-popup setup instructions. Extension version is now 1.0.1.
+- Added `tests/test_windows_runtime.py`, `tests/test_download_names.js` and a Windows CI workflow. The workflow is supplied for a future repository run; it was not published or executed remotely.
+
+## Validation actually performed
+
+- Original baseline: 173 pytest tests passed before changes.
+- Final suite: 198 pytest tests passed on Linux with Python 3.10.12 and again with Python 3.12.16. This includes 25 new runtime/API tests, alongside the original suite.
+- Real subprocess tests start the shipped supervisor and an actual uvicorn child, check health, reject a duplicate start, recover after an engine child crash, stop cleanly, leave occupied-port listeners alone and ignore stale stop/PID state. Runtime test paths include spaces and Arabic characters.
+- API tests cover authentication, save-folder persistence, empty/invalid config, path traversal rejection and allowed/disallowed CORS preflights. These are local tests, not a full security audit.
+- 10 JavaScript filename assertions passed; all shipped JavaScript files parsed with `node --check`.
+- PowerShell files parsed with the PowerShell 7.7 parser on Linux. The scripts are written for Windows PowerShell 5.1, but this is not native Windows execution.
+- A fresh Python 3.12 environment installed the exported requirements with pip hash verification and passed the engine/FFmpeg self-check. The Windows x64 Python 3.12 dependency resolution and its wheels, including FFmpeg and Windows-specific dependencies, were fetched with hash checks. They were not installed or executed on Windows here.
+- Loaded the actual unpacked extension into Chromium 159 on Linux using a temporary, unsigned-in browser profile. Its service worker loaded, the popup had no JavaScript page errors, and online/offline engine status switched correctly. Inspected screenshots of the popup, its revised setup guide and the Arabic guide at desktop and mobile widths.
+
+## What remains unverified or limited
+
+- No Windows device was available. Native cmd.exe/PowerShell 5.1 execution, Windows registry Downloads lookup, Windows file locking/process signals and Startup shortcut behavior still need a Windows smoke test.
+- No live YouTube playback, full download, merge, playlist run or authenticated video flow was verified. YouTube access and format availability can change by region/account and over time. Local engine readiness does not prove every video or quality will work.
+- The original engine's download queue/history are in-memory. An engine stop, crash or supervisor restart can interrupt downloads and clears that state; automatic restart is not durable download recovery.
+- Python is not bundled. First setup is online, and this is not an offline-install package. Do not copy a Linux or another machine's virtual environment into it.
+- The existing local API token is not an account-grade authentication system. The launcher binds to `127.0.0.1` only. Do not expose the API to a network or the internet.
+- Runtime storage is shared by this user's copies of SaveZone. Stop the old copy before starting another, and do not move a folder while a Startup shortcut points to it.
+
+## Developer commands
+
+```text
+uv sync --locked --python 3.12
+uv run --locked pytest
+node tests/test_download_names.js
+uv run --locked python -B build_extension.py
+```
+
+After changing dependencies, update `uv.lock` and re-export the Windows requirements:
+
+```text
+uv lock
+uv export --no-dev --no-emit-project --format requirements-txt --output-file requirements-windows.txt
+```
+
+Re-run setup after a dependency change. Do not overwrite an existing user's runtime or Downloads folder with test files. Logs may contain private paths or media titles, so review them before sharing.

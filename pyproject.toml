@@ -1,0 +1,26 @@
+[project]
+name = "youtube-audio-engine"
+version = "0.1.0"
+description = "FastAPI backend for YouTube Audio Player extension"
+dependencies = [
+    "fastapi>=0.93.0",
+    "imageio-ffmpeg>=0.6.0",
+    "uvicorn",
+    "yt-dlp",
+]
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.15.1",
+    "httpx>=0.28.1",
+]

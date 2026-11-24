@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+
+<body class="light-mode">
+  <div class="toast-container" id="toastContainer"></div>
+  <div id="confirmDialog" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:1000; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px; max-width:280px; width:100%;">
+      <div id="confirmMessage" style="font-size:11px; color:var(--text-primary); line-height:1.5; white-space:pre-line; margin-bottom:12px;"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button id="confirmCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;">Cancel</button>
+        <button id="confirmOkBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;">Confirm</button>
+      </div>
+    </div>
+  </div>
+  <div class="popup-container">
+    <!-- Header -->
+    <div class="header">
+      <div class="brand">
+        <div class="logo-icon">
+          <img src="icons/icon128.svg" width="20" height="20" alt="SaveZone Logo">
+        </div>
+        <span class="brand-name">SaveZone</span>
+        <div class="header-status disconnected" id="headerStatus" style="display: none;">
+          <div class="status-dot idle"></div>
+          <span class="status-text">Engine offline</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="setup-icon-btn" id="setupGuideBtn" title="How to Setup" style="display: none;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </button>
+        <button class="setup-icon-btn" id="themeToggleBtn" title="Toggle light/dark mode">
+          <svg id="themeIconMoon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg id="themeIconSun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+        </button>
+        <label class="toggle" id="masterToggle">
+          <input type="checkbox">
+          <span class="toggle-track">
+            <span class="toggle-thumb"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Page Restriction Warning -->
+    <div id="pageWarning" class="page-warning" style="display: none;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
+      </svg>
+      <span>Feature restricted to YouTube video pages.</span>
+    </div>
+
+    <!-- Manual Alert -->
+    <div id="manualAlert" class="manual-alert" style="display: none;" title="Click for permanent setup steps">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="16" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12.01" y2="8" />
+      </svg>
+      <span>Temporary Session</span>
+    </div>
+
+    <!-- Setup Guide -->
+    <div class="setup-guide" id="setupGuide" style="display: none;">
+      <h3>Local engine setup</h3>
+      <p>The audio engine runs on your computer, not in the browser alone.</p>
+      <div class="guide-steps">
+        <div class="step">Windows: open the parent SaveZone folder</div>
+        <div class="step-detail">Run <b>SETUP_Windows.cmd</b> once, then <b>START_SaveZone.cmd</b>.</div>
+        <div class="step">Keep the engine window open while using SaveZone.</div>
+        <div class="step-detail">Stop it with <b>STOP_SaveZone.cmd</b>. For help, open <b>START_HERE_AR.html</b>.</div>
+        <div class="step">Optional: <b>ENABLE_StartAtLogin.cmd</b> starts it minimized at sign-in.</div>
+        <div class="step-detail">Linux/macOS: use the shell scripts in the parent project folder.</div>
+      </div>
+      <button class="close-guide-btn" id="closeGuideBtn">Got it</button>
+    </div>
+
+    <!-- Download Panel (hidden by default) -->
+    <div class="download-panel" id="downloadPanel" style="display: none;">
+      <div class="download-panel-header">
+        <span class="download-panel-title">Download Media</span>
+        <button class="icon-btn" id="closeDownloadBtn" title="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="download-content" id="downloadContent">
+        <div class="download-tabs">
+          <button class="dl-tab active" id="dlTabBasic">Basic</button>
+          <button class="dl-tab" id="dlTabAdvanced">Advanced</button>
+        </div>
+        <div class="download-loading" id="downloadLoading" style="display: none;">
+          <div class="spinner"></div>
+          <span>Fetching formats...</span>
+        </div>
+        <div class="download-error" id="downloadError" style="display: none;"></div>
+        <div id="dlBasicContent">
+          <div id="playlistHero" style="display:none; padding:14px 10px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-elevated); margin-bottom:8px;">
+            <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
+              <div style="flex:1; text-align:center;">
+                <div style="font-size:24px; margin-bottom:6px;">🎼</div>
+                <div id="playlistHeroTitle" dir="auto" style="font-size:11px; font-weight:600; color:var(--text-primary); margin-bottom:3px;">Playlist</div>
+                <div id="playlistHeroCount" style="font-size:9px; color:var(--text-muted);">Resolving…</div>
+              </div>
+              <button id="plRefreshBtn" title="Re-resolve playlist" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-secondary); border-radius:var(--radius-sm); padding:4px 7px; font-size:11px; cursor:pointer; flex-shrink:0;">↻</button>
+            </div>
+            <div style="display:flex; gap:4px; margin:10px 0 8px;">
+              <button id="plKindAudio" class="pl-kind-btn active">🎵 Audio</button>
+              <button id="plKindVideo" class="pl-kind-btn">🎬 Video</button>
+            </div>
+            <div id="plQualityList" style="display:flex; flex-direction:column; gap:4px; max-height:220px; overflow-y:auto;"></div>
+            <button id="plBackBtn" style="display:none; width:100%; background:none; border:none; color:var(--text-muted); font-size:9px; cursor:pointer; margin-top:8px;">← Back to formats</button>
+          </div>
+          <button id="playlistDownloadBtn" style="display:none; width:100%; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:6px 8px; font-size:10px; cursor:pointer; margin-bottom:6px;">🎼 Download full playlist — pick quality</button>
+          <div class="dl-basic-subtabs" id="dlBasicSubtabs">
+            <button class="dl-basic-subtab active" id="dlBasicTabVideo">📹 Video</button>
+            <button class="dl-basic-subtab" id="dlBasicTabAudio">🎵 Audio</button>
+          </div>
+          <div id="dlBasicVideoFormats" class="download-formats"></div>
+          <div id="dlBasicAudioFormats" class="download-formats" style="display: none;"></div>
+        </div>
+        <div id="dlAdvancedContent" style="display: none;">
+          <div class="dl-adv-subtabs">
+            <button class="dl-adv-subtab active" id="dlAdvTabVideo">📹 Video</button>
+            <button class="dl-adv-subtab" id="dlAdvTabAudio">🎵 Audio</button>
+          </div>
+          <div class="dl-adv-table-wrapper">
+            <table class="dl-adv-table">
+              <thead id="dlAdvTableHead"></thead>
+              <tbody id="dlAdvTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Now Playing -->
+    <div class="now-playing" id="nowPlaying" style="display: none;">
+      <!-- Track info -->
+      <div class="track-header">
+        <div class="track-details">
+          <div class="track-title" id="trackTitle">-</div>
+          <div class="track-artist" id="trackArtist">-</div>
+        </div>
+      </div>
+
+      <!-- Transport -->
+      <div class="transport-controls">
+        <button class="ctrl-btn" id="rewindBtn" title="Back 10s">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10" />
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+          </svg>
+        </button>
+        <button class="ctrl-btn play-btn" id="playPauseBtn" title="Play / Pause">
+          <svg class="icon-play" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 3 19 12 5 21 5 3" />
+          </svg>
+          <svg class="icon-pause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+            <rect x="6" y="4" width="4" height="16" />
+            <rect x="14" y="4" width="4" height="16" />
+          </svg>
+        </button>
+        <button class="ctrl-btn" id="forwardBtn" title="Forward 10s">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-section">
+        <div class="progress-bar" id="progressBar">
+          <div class="progress-fill" id="progressFill"></div>
+          <div class="progress-thumb" id="progressThumb"></div>
+        </div>
+        <div class="time-display">
+          <span class="time-current" id="timeCurrent">0:00</span>
+          <span class="time-total" id="timeTotal">0:00</span>
+        </div>
+      </div>
+
+      <!-- Bottom bar: volume -->
+      <div class="player-bottom">
+        <div class="volume-inline">
+          <button class="ytap-mute-btn" id="muteBtn" title="Mute / Unmute">
+            <svg class="volume-on-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            </svg>
+            <svg class="volume-off-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+          <input type="range" id="popupVolume" class="volume-slider-sm" min="0" max="100" value="100" title="Volume">
+        </div>
+        <div class="player-speed">
+          <select id="quickPlaybackSpeed" title="Playback speed" aria-label="Playback speed">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+            <option value="3">3.0x</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Extension Settings Panel (hidden by default) -->
+    <div class="settings-panel" id="settingsPanel" style="display: none;">
+      <div class="settings-panel-header">
+        <span class="settings-panel-title">Settings</span>
+        <button class="icon-btn" id="closeSettingsBtn" title="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="setting-row"
+        style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle);">
+        <div style="flex: 1;">
+          <span class="setting-label" style="font-weight: 600; color: var(--accent-primary);">Global Extension
+            Enable</span>
+          <div style="font-size: 9px; color: var(--text-muted); margin-top: 2px;">Default state for newly opened tabs
+          </div>
+        </div>
+        <label class="toggle setting-toggle" id="globalToggle">
+          <input type="checkbox">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Save Location</span>
+        <button id="changeSavePathBtn"
+          style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 8px; font-size:9px; cursor:pointer;">📁
+          <span id="savePathDisplay">Default</span></button>
+      </div>
+      <div class="setting-row" id="savePathEditorRow" style="display:none; flex-direction:column; align-items:stretch; gap:6px;">
+        <input type="text" id="savePathInput" spellcheck="false" placeholder="/home/you/Downloads"
+          style="width:100%; box-sizing:border-box; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 8px; font-size:10px; font-family:monospace;">
+        <div style="display:flex; gap:6px; justify-content:flex-end;">
+          <button id="savePathCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
+          <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Save</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Default Quality</span>
+        <div class="quality-selector">
+          <select id="audioQuality" title="Audio Quality">
+            <option value="bestaudio" selected>Best</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Default Speed</span>
+        <div class="speed-selector">
+          <select id="playbackSpeed" title="Playback Speed">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+            <option value="3">3.0x</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-divider"></div>
+      <div class="setting-row">
+        <span class="setting-label">Auto Play</span>
+        <label class="toggle setting-toggle" id="autoplayToggle">
+          <input type="checkbox" checked>
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Miniplayer Opacity</span>
+        <input type="range" id="opacitySlider" min="0.1" max="1" step="0.1" value="1"
+          style="width:80px; accent-color:var(--accent-primary);">
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Overlay Style</span>
+        <div class="overlay-selector">
+          <select id="overlayStyle" title="Overlay Style">
+            <option value="thumbnail">Thumbnail</option>
+            <option value="minimal">Minimal</option>
+            <option value="waveform">Waveform</option>
+            <option value="gradient">Gradient</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">RTL Title</span>
+        <label class="toggle setting-toggle" id="rtlToggle">
+          <input type="checkbox" checked>
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+      </div>
+      <div class="focus-section">
+        <div class="focus-label">Focus Mode</div>
+        <p class="focus-description">Hide distracting YouTube elements for a cleaner listening experience.</p>
+        <div class="setting-row">
+          <span class="setting-label">Comments</span>
+          <label class="toggle setting-toggle" id="focusComments">
+            <input type="checkbox">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">Sidebar</span>
+          <label class="toggle setting-toggle" id="focusSidebar">
+            <input type="checkbox">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">End Screen</span>
+          <label class="toggle setting-toggle" id="focusEndScreen">
+            <input type="checkbox" checked>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">Shorts</span>
+          <label class="toggle setting-toggle" id="focusShorts">
+            <input type="checkbox">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <button class="reset-btn" id="clearAllSettingsBtn"
+          style="margin-top: 12px; background: rgba(220,38,38,0.1); color: #F87171; border-color: rgba(220,38,38,0.2);">Reset
+          to Default</button>
+      </div>
+    </div>
+
+    <!-- Stats Panel (hidden by default) -->
+    <div class="stats-panel" id="statsPanel" style="display: none;">
+      <div class="stats-header">
+        <span class="stats-title">Listening History</span>
+        <button class="icon-btn" id="closeStatsBtn" title="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card bandwidth-card">
+          <div class="stat-label">Bandwidth saved</div>
+          <div class="stats-filter">
+            <select id="refResolution">
+              <option value="1000">480p</option>
+              <option value="2500">720p</option>
+              <option value="5000" selected>1080p</option>
+              <option value="20000">4K</option>
+            </select>
+            <span class="vs-label">vs</span>
+          </div>
+          <div class="stat-value" id="bandwidthValue">0 MB</div>
+        </div>
+        <div class="stat-card time-card">
+          <div class="stat-label">Time listened</div>
+          <div class="time-filters" id="timeFilters">
+            <button class="filter-pill" data-range="today">Today</button>
+            <button class="filter-pill" data-range="week">7d</button>
+            <button class="filter-pill" data-range="month">30d</button>
+            <button class="filter-pill active" data-range="all">All</button>
+          </div>
+          <div class="time-stats-row">
+            <div class="mini-stat">
+              <div class="stat-value" id="timeSavedValue">0m 0s</div>
+              <div class="stat-label">Duration</div>
+            </div>
+            <div class="mini-stat">
+              <div class="stat-value" id="bandwidthUsedValue">0 MB</div>
+              <div class="stat-label">Used</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <button class="reset-btn" id="resetStatsBtn">Reset History</button>
+    </div>
+
+
+
+    <!-- Playlist Batches Section -->
+    <div class="active-downloads" id="playlistBatches" style="display: none;">
+      <div class="active-downloads-header">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 6h18M3 12h18M3 18h10" />
+        </svg>
+        <span>Playlists</span>
+      </div>
+      <div class="active-downloads-list" id="playlistBatchesList">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- Active Downloads Section -->
+    <div class="active-downloads" id="activeDownloads" style="display: none;">
+      <div class="active-downloads-header">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>Active Downloads</span>
+      </div>
+      <div class="active-downloads-list" id="activeDownloadsList">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- Recent Downloads Section -->
+    <div class="active-downloads" id="completedDownloads"
+      style="display: none; border-top:1px solid var(--border-subtle); margin-top:4px; padding-top:8px;">
+      <div class="active-downloads-header" id="toggleHistoryBtn"
+        style="justify-content: space-between; opacity: 0.8; cursor: pointer; user-select: none;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <svg id="historyChevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" style="transition: transform 0.2s;">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+          <span style="font-size:10px;">Recent Activity</span>
+        </div>
+        <button id="clearHistoryBtn" title="Clear History"
+          style="background:none; border:none; cursor:pointer; color:var(--text-muted); transition: color 0.15s; padding:2px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="active-downloads-list" id="completedDownloadsList"
+        style="opacity: 0.85; display: none; margin-top: 6px;">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <button class="footer-btn" id="statsBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10" />
+          <line x1="12" y1="20" x2="12" y2="4" />
+          <line x1="6" y1="20" x2="6" y2="14" />
+        </svg>
+        <span>Stats</span>
+      </button>
+      <button class="footer-btn" id="openSettingsBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span>Settings</span>
+      </button>
+      <button class="footer-btn" id="togglePlayerBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+          <line x1="8" y1="21" x2="16" y2="21" />
+          <line x1="12" y1="17" x2="12" y2="21" />
+        </svg>
+        <span>Show Player</span>
+      </button>
+    </div>
+
+    <!-- Download Button Below Footer -->
+    <button class="download-btn-bottom" id="downloadBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="7 10 12 15 17 10" />
+        <line x1="12" y1="15" x2="12" y2="3" />
+      </svg>
+      <span>Download Audio/Video</span>
+    </button>
+
+    <div class="footer-credits">
+      Developed by <a href="https://linkedin.com/in/abdelrhmanuzaki" target="_blank">Abdelrahman Zaki</a>
+      · <a href="https://github.com/AbdelrhmanUZaki/SaveZone/issues" target="_blank">Report an issue</a>
+    </div>
+  </div>
+  <script src="download_names.js"></script>
+  <script src="popup.js"></script>
+</body>
+
+</html>

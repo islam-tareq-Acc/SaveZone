@@ -1,0 +1,21 @@
+# Keep Docker build context small and deterministic
+.git
+.gitignore
+.dockerignore
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+.pytest_cache/
+*.log
+
+.DS_Store
+.idea/
+.vscode/
+
+engine.pid
+engine.alert
+
+specs/

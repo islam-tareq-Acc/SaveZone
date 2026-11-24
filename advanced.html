@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Advanced Download Manager</title>
+  <link rel="stylesheet" href="advanced.css" />
+</head>
+<body>
+  <div class="adv-header">
+    <div class="adv-header-left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      <div>
+        <div class="adv-title">Advanced Download Manager</div>
+        <div class="adv-subtitle" id="videoTitle">Loading...</div>
+      </div>
+    </div>
+    <div class="adv-header-right">
+      <span class="adv-tag" id="formatCount">—</span>
+    </div>
+  </div>
+
+  <div class="adv-tabs">
+    <button class="adv-tab active" data-tab="video">📹 Video</button>
+    <button class="adv-tab" data-tab="audio">🎵 Audio</button>
+  </div>
+
+  <div class="adv-filter-bar">
+    <input class="adv-search" id="searchInput" type="text" placeholder="Filter formats…" />
+    <label class="adv-check"><input type="checkbox" id="filterHasSize" /> Has size info</label>
+    <label class="adv-check"><input type="checkbox" id="filterHasAudio" /> Has audio</label>
+  </div>
+
+  <div id="loadingState" class="adv-loading">
+    <div class="adv-spinner"></div>
+    <span>Fetching all formats from yt-dlp…</span>
+  </div>
+  <div id="errorState" class="adv-error" style="display:none"></div>
+
+  <div id="tableWrapper" class="adv-table-wrapper" style="display:none">
+    <table class="adv-table" id="formatTable">
+      <thead id="tableHead"></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <div class="adv-footer">
+    <span class="adv-footer-hint">💡 All formats as reported by yt-dlp. Format IDs can be combined: <code>video_id+audio_id</code></span>
+  </div>
+
+  <script src="download_names.js"></script>
+  <script src="advanced.js"></script>
+</body>
+</html>

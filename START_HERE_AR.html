@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SaveZone | ابدأ هنا على ويندوز</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f9;color:#182638;font-family:Tahoma,"Segoe UI",Arial,sans-serif;line-height:1.9}main{max-width:950px;margin:40px auto;padding:0 24px 40px}.hero{padding:32px;border-radius:22px;background:#102b3c;color:#fff}.label{color:#9fd7cd;font-size:13px;letter-spacing:1px}h1{font-size:32px;line-height:1.5;margin:8px 0}h2{font-size:22px;margin:0 0 12px}p{margin:8px 0}.muted{color:#b5c9d5}.card{margin-top:20px;background:#fff;border:1px solid #dce4ed;border-radius:16px;padding:24px}.steps{list-style:none;padding:0;margin:0;counter-reset:step}.steps li{position:relative;padding:0 48px 24px 0;counter-increment:step}.steps li:last-child{padding-bottom:0}.steps li:before{content:counter(step);position:absolute;right:0;top:1px;background:#d9f1eb;color:#125749;border-radius:10px;width:32px;height:32px;line-height:32px;text-align:center;font-weight:bold}code{font-family:Consolas,monospace;direction:ltr;unicode-bidi:isolate;display:inline-block;background:#edf2f6;padding:1px 7px;border-radius:5px;color:#123650;font-size:14px;overflow-wrap:anywhere}.hero code{background:#214558;color:#fff}.note{background:#fff6df;border-color:#ebd495}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #e5eaf0;text-align:right;padding:12px 8px;vertical-align:top}td:first-child{width:38%}th{color:#527083}a{color:#075c70}.badge{display:inline-block;padding:3px 12px;background:#d9f1eb;color:#125749;border-radius:30px;font-size:13px}footer{font-size:13px;color:#52677c;margin-top:24px}@media(max-width:650px){main{margin:16px auto;padding:0 12px 24px}.hero,.card{padding:20px}h1{font-size:26px}table{font-size:12px}td{padding:10px 3px}code{font-size:12px}}@media print{body{background:white}main{margin:0;max-width:none}.card,.hero{break-inside:avoid}.hero{background:white;color:#182638;border:2px solid #102b3c}.label,.muted{color:#527083}}
+</style>
+</head>
+<body><main>
+<header class="hero">
+<div class="label">SAVEZONE · WINDOWS · 1.0.2</div>
+<h1>شغّل SaveZone خطوة بخطوة</h1>
+<p>إضافة لـ Chrome أو Edge أو Brave، ومعاها محرك Python بيشتغل على جهازك لتشغيل الصوت وتنزيل الملفات من YouTube.</p>
+<p class="muted">دي نسخة مشروع مجهزة لويندوز، مش برنامج EXE مستقل. مش محتاج تثبّت uv أو FFmpeg يدويًا.</p>
+</header>
+<section class="card">
+<span class="badge">التجهيز لأول مرة</span>
+<h2 style="margin-top:12px">ابدأ بالترتيب ده</h2>
+<ol class="steps">
+<li><strong>فك ضغط الملف بالكامل في فولدر ثابت.</strong><br>مثلاً <code>C:\SaveZone</code> أو فولدر عادي داخل حسابك. متشغّلوش من جوه الـ ZIP، وبلاش Program Files. خليك محتفظ بالفولدر بعد تركيب الإضافة.</li>
+<li><strong>جهّز المتطلبات.</strong><br>Windows 10 أو 11 بنظام 64-bit، ومتصفح Chrome أو Edge أو Brave، وPython بنظام 64-bit بإصدار 3.10 أو أحدث. يفضّل Python 3.12. لو مش موجود نزّله من <a href="https://www.python.org/">python.org</a> وفعّل اختيار إضافته لـ PATH أو تثبيت Python Launcher.</li>
+<li><strong>دوس مرتين على <code>SETUP_Windows.cmd</code>.</strong><br>الخطوة دي محتاجة إنترنت لتنزيل المكتبات. استنى رسالة <code>SETUP COMPLETE</code>. لو فيه خطأ النافذة هتفضل مفتوحة عشان تقدر تقراه. مش محتاج تشغيل كمسؤول.</li>
+<li><strong>ركّب إضافة المتصفح.</strong><br>اكتب <code>chrome://extensions</code> في Chrome أو <code>edge://extensions</code> في Edge أو <code>brave://extensions</code> في Brave. فعّل <b>Developer mode</b>، وبعدها <b>Load unpacked</b>، واختار فولدر <code>extension</code> اللي جوه المشروع، مش فولدر المشروع الكبير. لو عندك نسخة قديمة، عطّلها الأول لتجنب تشغيل نسختين.</li>
+<li><strong>دوس مرتين على <code>START_SaveZone.cmd</code>.</strong><br>استنى رسالة <code>READY</code>، وسيب النافذة مفتوحة. افتح فيديو YouTube واعمل تحديث للصفحة، وبعدها افتح SaveZone من شريط الإضافات. المتصفح ممكن يطلب إذن الوصول للشبكة المحلية، راجع الطلب والسماح لموقع YouTube بيتيح له الوصول لخدمات محلية، مش SaveZone وحده. راجع الإذن قبل الموافقة.</li>
+<li><strong>جرّب فيديو قصير الأول.</strong><br>جرّب تشغيل الصوت، وبعدها تنزيل ملف واحد عندك حق استخدامه. التنزيل بيكون في فولدر Downloads الخاص بويندوز افتراضيًا، وتقدر تغيّره من إعدادات الإضافة. شوف الملف الناتج وشغّله قبل تنزيل قوائم كبيرة.</li>
+</ol>
+</section>
+<section class="card">
+<h2>الأزرار اللي هتحتاجها</h2>
+<table><thead><tr><th>الملف</th><th>بيعمل إيه؟</th></tr></thead><tbody>
+<tr><td><code>START_SaveZone.cmd</code></td><td>تشغيل المحرك. بعد التجهيز مش بيحتاج تنزيل المكتبات كل مرة. تشغيل المحتوى نفسه محتاج إنترنت.</td></tr>
+<tr><td><code>STOP_SaveZone.cmd</code></td><td>طلب إيقاف المحرك اللي شغّلته النسخة دي فقط. وقف التنزيلات أو استنى لحد ما تخلص قبل الإيقاف.</td></tr>
+<tr><td><code>DIAGNOSE_Windows.cmd</code></td><td>فحص Python والبيئة وحالة المحرك. ظهور المحرك offline وهو مقفول طبيعي.</td></tr>
+<tr><td><code>ENABLE_StartAtLogin.cmd</code></td><td>اختياري: يبدأ المحرك في نافذة مصغّرة مع دخولك لويندوز. بيتفعّل للمستخدم الحالي فقط ومن أول دخول تالي. متحركش فولدر المشروع بعد تفعيله.</td></tr>
+<tr><td><code>DISABLE_StartAtLogin.cmd</code></td><td>يلغي التشغيل مع دخول ويندوز، من غير حذف تنزيلاتك أو إعداداتك. استخدم STOP لو عايز تقفل المحرك الحالي كمان.</td></tr>
+</tbody></table>
+</section>
+<section class="card note">
+<h2>لو حاجة وقفت</h2><p><b>ترقية من 1.0.1:</b> اتبع <code>UPDATE_1.0.2_AR.txt</code>. احتفظ بنفس مسار فولدر الإضافة، ومتعملش Remove للإضافة، عشان تفضل إعداداتها موجودة.</p>
+<p><b>Python مش موجود:</b> ثبّته، واقفل النافذة وافتح SETUP تاني. لو Python اتنقل أو اتمسح بعد التجهيز، وقف المحرك، وامسح فولدر <code>%LOCALAPPDATA%\SaveZone\runtime</code> فقط، وبعدها شغّل SETUP تاني.</p>
+<p><b>Engine offline:</b> افتح START واستنى READY. تقدر تفتح <code>http://127.0.0.1:18743/ping</code> في المتصفح؛ لو المحرك شغال هتظهر بيانات حالته. لو ظهرت صفحة مختلفة، متقفلش عمليات عشوائية.</p>
+<p><b>Port 18743 already in use:</b> لو نسخة SaveZone قديمة مفتوحة اقفل نافذتها. اللانشر الجديد مش بيقتل برنامج تاني لمجرد إنه بيستخدم نفس البورت.</p>
+<p><b>التنزيل أو التشغيل مش بيكمل:</b> YouTube ممكن يغيّر طريقته، أو يقيّد فيديوهات حسب الحساب والمنطقة. نجاح تشغيل المحرك مش ضمان إن كل فيديو وكل جودة متاحين. متعطّلش برنامج الحماية أو تحذيرات النظام. ابعت رسالة الخطأ للمراجعة بدل تنزيل ملفات عشوائية.</p>
+<p><b>تقرير كامل:</b> شغّل <code>SAVEZONE_REPORT.cmd</code> وافتح <code>SaveZone-report.txt</code> اللي هيظهر جنبه. التقرير بيحدد حالة الاتصال وهوية البرنامج المستمع وآخر رسائل السجلات، من غير إيقاف أي برنامج. راجعه قبل المشاركة.</p><p><b>Brave:</b> لو المحرك وصل READY لكن الصوت مش شغال، راجع إذن الشبكة المحلية لموقع YouTube فقط في إعدادات الموقع. متعطّلش Shields أو الحماية أو جدار النار بشكل عام. لو الإعداد مش ظاهر، ابعت إصدار المتصفح ورسالة الخطأ بدل تغيير flags عشوائيًا.</p><p><b>السجلات:</b> افتح <code>%LOCALAPPDATA%\SaveZone</code> من شريط عنوان File Explorer. هتلاقي <code>engine.log</code> و<code>supervisor.log</code>. راجعهم قبل المشاركة لأنهم ممكن يحتويوا أسماء ملفات أو مسارات خاصة.</p>
+</section>
+<section class="card">
+<h2>إيه اللي اتغير وإيه اللي لسه محتاج تجربة؟</h2>
+<p>اتصلح مسار التشغيل والمراقبة على ويندوز، واتضاف إيقاف آمن وتشخيص، واتعزلت مكتبات Python عن فولدر الإضافة. اتظبطت أسماء الملفات المحجوزة في ويندوز ومسار Downloads والإعدادات، مع الاحتفاظ بوظائف المشروع الأصلية.</p>
+<p>التحقق شمل اختبارات Python، وتشغيل المحرك وإعادة تشغيله وإيقافه فعليًا في بيئة Linux، وفحص صياغة PowerShell، وفحص واجهة الإضافة في Chromium. <strong>التشغيل الفعلي على Windows 10/11 وتنزيل وتشغيل محتوى YouTube من جهازك لسه محتاجين تجربة على جهازك.</strong> لم يتم عمل ملف EXE أو مثبت موقّع.</p>
+<p>تاريخ النسخة: 22 نوفمبر 2026. للمطور: تفاصيل التغييرات وحدود الاختبارات موجودة في <code>WINDOWS_CHANGES.md</code>.</p>
+</section>
+<footer>SaveZone من المشروع المرفق، مع الاحتفاظ باسم المطور الأصلي وملف الترخيص. شغّل المحرك على جهازك فقط، ومتعرّضش البورت للإنترنت. استخدم التنزيلات للمحتوى المسموح لك باستخدامه.</footer>
+</main></body></html>
