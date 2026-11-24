@@ -21,10 +21,12 @@ $Shortcut = Join-Path $Startup 'SaveZone Engine.lnk'
 $HiddenLauncher = Join-Path $Project 'hidden_launcher.vbs'
 $HostName = 'com.savezone.launcher'
 $ExtensionId = 'mbjggcpmibennbgaghcfianjiohopfkd'
+# Each element is parenthesized: in PowerShell the comma binds tighter than +,
+# so an unparenthesized 'a' + $x, 'b' + $x joins everything into ONE string.
 $HostKeys = @(
-    'HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\' + $HostName,
-    'HKCU:\Software\Google\Chrome\NativeMessagingHosts\' + $HostName,
-    'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\' + $HostName
+    ('HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\' + $HostName),
+    ('HKCU:\Software\Google\Chrome\NativeMessagingHosts\' + $HostName),
+    ('HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\' + $HostName)
 )
 
 function Wait-Engine([int]$Seconds) {

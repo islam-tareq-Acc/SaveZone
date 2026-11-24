@@ -78,3 +78,17 @@ def test_signin_start_is_optional_and_full_disable_exists():
     for p in ROOT.glob("*.cmd"):
         uses = "-Action Install" in p.read_text(encoding="utf-8")
         assert uses == (p.name == "ENABLE_StartAtLogin.cmd"), p.name
+
+
+def test_powershell_host_keys_are_separate_array_elements():
+    """Real Windows failure: 'a' + $x, 'b' + $x became ONE path (comma binds tighter than +)."""
+    ps = (ROOT / "windows.ps1").read_text(encoding="utf-8")
+    block = ps[ps.index("$HostKeys = @("):ps.index("function Wait-Engine")]
+    lines = [l.strip() for l in block.splitlines() if l.strip().startswith(("(", "'"))]
+    assert len(lines) == 3, lines
+    for line in lines:
+        assert re.fullmatch(r"\('HKCU:[^']+' \+ \$HostName\),?", line), line
+    # Generic guard: no array element line may end with "+ $var," unparenthesized.
+    for number, line in enumerate(ps.splitlines(), 1):
+        stripped = line.strip()
+        assert not re.search(r"'\s*\+\s*\$\w+\s*,\s*$", stripped) or stripped.startswith("("), (number, line)

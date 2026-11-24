@@ -139,3 +139,4 @@ Re-run setup after a dependency change. Do not overwrite an existing user's runt
 - Not verified on real Windows/Brave: pythonw hidden start, the registry registration, Brave honoring the native host, and a possible brief console flash from native_host.bat.
 - Sign-in start is optional only (ENABLE_StartAtLogin.cmd). DISABLE_AutoStart_Completely.cmd stops the engine and removes both sign-in start and the browser host.
 - The extension ID is now fixed by a manifest key (it differs from an older unpacked install): remove the old copy in brave://extensions and Load unpacked the new extension folder.
+- 1.3.0 fix: registering the browser host failed on real Windows (PowerShell joined the three registry paths into one). Fixed, with a regression test.
