@@ -153,6 +153,7 @@ function showToast(message, type = 'success', duration = 3000) {
     toast.classList.remove('show');
     setTimeout(() => toast.remove(), 400);
   }, duration);
+  return toast;
 }
 
 // alert()/confirm()/prompt() are silently disabled in extension popups,
@@ -720,7 +721,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.save_path) {
           currentSavePath = data.save_path;
           if (savePathDisplay) {
-            const shortPath = data.save_path.split('/').slice(-2).join('/');
+            const shortPath = data.save_path.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
             savePathDisplay.textContent = shortPath;
           }
         }
@@ -752,7 +753,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.status === 'ok') {
           currentSavePath = data.save_path || cleanedPath;
           if (savePathDisplay) {
-            savePathDisplay.textContent = currentSavePath.split('/').slice(-2).join('/');
+            savePathDisplay.textContent = currentSavePath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
           }
           hideEditor();
           showToast(`Downloads will save to ${currentSavePath}`);
@@ -765,15 +766,53 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
-    changeSavePathBtn.addEventListener('click', () => {
+    const showTypedEditor = () => {
       if (!savePathEditorRow || !savePathInput) return;
-      const isHidden = savePathEditorRow.style.display === 'none';
-      savePathEditorRow.style.display = isHidden ? 'flex' : 'none';
-      if (isHidden) {
-        savePathInput.value = currentSavePath || '';
-        savePathInput.focus();
-        savePathInput.select();
+      savePathEditorRow.style.display = 'flex';
+      savePathInput.value = currentSavePath || '';
+      savePathInput.focus();
+      savePathInput.select();
+    };
+
+    let picking = false;
+    changeSavePathBtn.addEventListener('click', async () => {
+      if (picking) return;
+      picking = true;
+      changeSavePathBtn.disabled = true;
+      const pendingToast = showToast('Choose a folder in the window that opened (it may be behind the browser).', 'success', 60000);
+      try {
+        const res = await apiFetch('/settings/pick_folder', { method: 'POST' });
+        const data = await res.json();
+        if (pendingToast) pendingToast.remove();
+        if (data.status === 'ok') {
+          currentSavePath = data.save_path;
+          if (savePathDisplay) {
+            savePathDisplay.textContent = currentSavePath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+          }
+          hideEditor();
+          showToast(`Downloads will save to ${currentSavePath}`);
+        } else if (data.status === 'cancelled') {
+          showToast('No folder chosen. The save location did not change.');
+        } else if (data.status === 'busy') {
+          showToast('A folder window is already open.', 'error', 4000);
+        } else {
+          showToast('Folder window unavailable. Type the path instead.', 'error', 4500);
+          showTypedEditor();
+        }
+      } catch (err) {
+        debugLog(err);
+        if (pendingToast) pendingToast.remove();
+        showToast('Could not connect to engine. Is it running?', 'error', 4500);
+      } finally {
+        picking = false;
+        changeSavePathBtn.disabled = false;
       }
+    });
+
+    document.getElementById('typeSavePathBtn')?.addEventListener('click', () => {
+      if (!savePathEditorRow) return;
+      if (savePathEditorRow.style.display === 'none') showTypedEditor();
+      else hideEditor();
     });
 
     savePathSaveBtn?.addEventListener('click', saveNewPath);
@@ -783,6 +822,39 @@ document.addEventListener('DOMContentLoaded', () => {
       if (e.key === 'Escape') hideEditor();
     });
   }
+
+  // Subtitle settings (stored by the engine so downloads use them too)
+  (function wireSubtitleSettings() {
+    const toggle = document.getElementById('subsToggle');
+    const langs = document.getElementById('subsLangsInput');
+    if (!toggle || !langs) return;
+    const input = toggle.querySelector('input');
+    toggle.addEventListener('click', (e) => e.stopPropagation());
+    apiFetch('/settings/subtitles').then((r) => r.json()).then((d) => {
+      if (typeof d.enabled === 'boolean') input.checked = d.enabled;
+      if (d.langs) langs.value = d.langs;
+    }).catch(() => {});
+    const save = async (body, revert) => {
+      try {
+        const res = await apiFetch('/settings/subtitles', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not save');
+        if (data.langs) langs.value = data.langs;
+        showToast(body.enabled !== undefined
+          ? (data.enabled ? 'Subtitles will be saved with downloads' : 'Subtitles off for downloads')
+          : `Subtitle languages: ${data.langs}`);
+      } catch (e) {
+        if (revert) revert();
+        showToast(String(e.message || 'Could not save. Is the engine running?'), 'error', 4500);
+      }
+    };
+    input.addEventListener('change', () => save({ enabled: input.checked }, () => { input.checked = !input.checked; }));
+    langs.addEventListener('change', () => save({ langs: langs.value }, () => {
+      apiFetch('/settings/subtitles').then((r) => r.json()).then((d) => { if (d.langs) langs.value = d.langs; }).catch(() => {});
+    }));
+  })();
 
   // Reference resolution
   refResolution.addEventListener('change', () => {

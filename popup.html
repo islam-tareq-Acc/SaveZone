@@ -273,9 +273,12 @@
       </div>
       <div class="setting-row">
         <span class="setting-label">Save Location</span>
-        <button id="changeSavePathBtn"
-          style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 8px; font-size:9px; cursor:pointer;">📁
-          <span id="savePathDisplay">Default</span></button>
+        <span style="display:flex; gap:4px; align-items:center; max-width:190px;">
+          <button id="changeSavePathBtn" title="Choose the download folder"
+            style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 8px; font-size:9px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📁 Browse… <span id="savePathDisplay" style="opacity:.7">Default</span></button>
+          <button id="typeSavePathBtn" title="Type the folder path instead"
+            style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 6px; font-size:9px; cursor:pointer;">✎</button>
+        </span>
       </div>
       <div class="setting-row" id="savePathEditorRow" style="display:none; flex-direction:column; align-items:stretch; gap:6px;">
         <input type="text" id="savePathInput" spellcheck="false" placeholder="/home/you/Downloads"
@@ -284,6 +287,18 @@
           <button id="savePathCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
           <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Save</button>
         </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label" title="Saves .srt subtitle files next to downloaded videos and audio">Save subtitles</span>
+        <label class="toggle setting-toggle" id="subsToggle">
+          <input type="checkbox">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label" title="Language codes in priority order. Also used for captions in the mini player.">Subtitle languages</span>
+        <input type="text" id="subsLangsInput" spellcheck="false" value="ar,en" maxlength="40"
+          style="width:90px; box-sizing:border-box; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 6px; font-size:10px; font-family:monospace;">
       </div>
       <div class="setting-row">
         <span class="setting-label">Default Quality</span>

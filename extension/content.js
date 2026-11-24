@@ -414,6 +414,233 @@
     });
   }
 
+  // ── Sleep timer ──
+  const SLEEP_FADE_MS = 6000;
+  let sleepTimerId = null;
+  let sleepEndsAt = 0;
+  let sleepEndOfTrack = false;
+  let sleepValue = 'off';
+
+  function setSleepLabel(text) {
+    const el = document.getElementById('yt-sleep-left');
+    if (el) el.textContent = text || '';
+  }
+
+  function formatSleepLeft(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  function clearSleepTimer() {
+    if (sleepTimerId) {
+      clearInterval(sleepTimerId);
+      sleepTimerId = null;
+    }
+    sleepEndsAt = 0;
+    sleepEndOfTrack = false;
+    sleepValue = 'off';
+    const select = document.getElementById('yt-sleep');
+    if (select) select.value = 'off';
+  }
+
+  function finishSleep(el, startVolume) {
+    try { if (audioElement) audioElement.pause(); } catch (e) { /* ignore */ }
+    const nativePlayer = document.querySelector('video');
+    if (nativePlayer && !nativePlayer.paused) nativePlayer.pause();
+    try { if (el) el.volume = startVolume; } catch (e) { /* ignore */ }
+    clearSleepTimer();
+    setSleepLabel('Timer ended');
+    setTimeout(() => { if (!sleepTimerId && !sleepEndOfTrack) setSleepLabel(''); }, 8000);
+  }
+
+  function fireSleepTimer() {
+    const el = audioElement;
+    const startVolume = el ? el.volume : 1;
+    if (!el || el.paused) {
+      finishSleep(el, startVolume);
+      return;
+    }
+    setSleepLabel('Fading out');
+    const steps = 12;
+    let step = 0;
+    const fade = setInterval(() => {
+      step += 1;
+      try { el.volume = Math.max(0, startVolume * (1 - step / steps)); } catch (e) { /* ignore */ }
+      if (step >= steps) {
+        clearInterval(fade);
+        finishSleep(el, startVolume);
+      }
+    }, SLEEP_FADE_MS / steps);
+  }
+
+  function setSleepTimer(value) {
+    clearSleepTimer();
+    if (!value || value === 'off') {
+      setSleepLabel('');
+      return;
+    }
+    sleepValue = value;
+    const select = document.getElementById('yt-sleep');
+    if (select) select.value = value;
+    if (value === 'end') {
+      sleepEndOfTrack = true;
+      setSleepLabel('at end');
+      return;
+    }
+    const minutes = parseFloat(value);
+    if (!(minutes > 0)) {
+      clearSleepTimer();
+      return;
+    }
+    sleepEndsAt = Date.now() + minutes * 60000;
+    setSleepLabel(formatSleepLeft(minutes * 60000));
+    sleepTimerId = setInterval(() => {
+      const left = sleepEndsAt - Date.now();
+      if (left <= 0) {
+        clearInterval(sleepTimerId);
+        sleepTimerId = null;
+        fireSleepTimer();
+        return;
+      }
+      setSleepLabel(formatSleepLeft(left));
+    }, 500);
+  }
+
+  function onVideoEndedForSleep() {
+    if (!sleepEndOfTrack) return;
+    clearSleepTimer();
+    setSleepLabel('Timer ended');
+    setTimeout(() => { if (!sleepTimerId && !sleepEndOfTrack) setSleepLabel(''); }, 8000);
+  }
+
+  // ── Captions in the mini player and over the audio-only overlay ──
+  let captionsOn = false;
+  let captionCues = [];
+  let captionVideoId = null;
+  let lastCaptionText = null;
+
+  function ensureOverlayCaption() {
+    const overlay = document.getElementById('yt-audio-overlay');
+    if (!overlay) return null;
+    let box = document.getElementById('yt-audio-caption');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'yt-audio-caption';
+      box.setAttribute('dir', 'auto');
+      box.style.cssText = 'position:absolute;left:8%;right:8%;bottom:9%;text-align:center;color:#fff;' +
+        'font:600 22px/1.4 system-ui,Segoe UI,Tahoma,sans-serif;text-shadow:0 1px 4px #000,0 0 8px #000;' +
+        'pointer-events:none;z-index:5;';
+      overlay.appendChild(box);
+    }
+    return box;
+  }
+
+  function renderCaption(text, isStatus = false) {
+    const mini = document.getElementById('yt-caption');
+    if (mini) {
+      mini.textContent = text || '';
+      mini.style.display = captionsOn && text ? 'block' : 'none';
+    }
+    const big = captionsOn && !isStatus && text ? ensureOverlayCaption() : document.getElementById('yt-audio-caption');
+    if (big) big.textContent = captionsOn && !isStatus ? (text || '') : '';
+  }
+
+  function syncCaptionButton() {
+    const button = document.getElementById('yt-cc');
+    if (button) button.setAttribute('aria-pressed', captionsOn ? 'true' : 'false');
+  }
+
+  function cueAt(time) {
+    let lo = 0;
+    let hi = captionCues.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const cue = captionCues[mid];
+      if (time < cue.start) hi = mid - 1;
+      else if (time >= cue.end) lo = mid + 1;
+      else return cue;
+    }
+    return null;
+  }
+
+  function updateCaption(time) {
+    if (!captionsOn || !captionCues.length) return;
+    const cue = cueAt(time);
+    const text = cue ? cue.text : '';
+    if (text !== lastCaptionText) {
+      lastCaptionText = text;
+      renderCaption(text);
+    }
+  }
+
+  async function loadCaptions(videoId) {
+    if (!videoId) return;
+    captionVideoId = videoId;
+    captionCues = [];
+    lastCaptionText = null;
+    renderCaption('Loading captions…', true);
+    try {
+      const res = await engineFetchViaBackground('/subtitles/' + encodeURIComponent(videoId), 40000);
+      if (captionVideoId !== videoId) return;
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.json()).detail || ''; } catch (e) { /* ignore */ }
+        renderCaption(detail || 'No captions available for this video', true);
+        return;
+      }
+      const data = await res.json();
+      if (captionVideoId !== videoId) return;
+      captionCues = Array.isArray(data.cues) ? data.cues : [];
+      lastCaptionText = null;
+      renderCaption('', true);
+      if (audioElement) updateCaption(audioElement.currentTime);
+    } catch (e) {
+      if (captionVideoId === videoId) renderCaption('Could not load captions', true);
+    }
+  }
+
+  function setCaptionsEnabled(on, persist = true) {
+    captionsOn = !!on;
+    syncCaptionButton();
+    if (persist && chrome.runtime?.id) chrome.storage.local.set({ captionsEnabled: captionsOn });
+    if (captionsOn) {
+      const videoId = getVideoId();
+      if (videoId && (captionVideoId !== videoId || !captionCues.length)) loadCaptions(videoId);
+    } else {
+      renderCaption('');
+    }
+  }
+
+  function onCaptionTrackChange(videoId) {
+    captionVideoId = null;
+    captionCues = [];
+    lastCaptionText = null;
+    renderCaption('');
+    if (captionsOn && videoId) loadCaptions(videoId);
+  }
+
+  function wireExtras() {
+    const cc = document.getElementById('yt-cc');
+    if (cc) cc.addEventListener('click', () => setCaptionsEnabled(!captionsOn));
+    const sleep = document.getElementById('yt-sleep');
+    if (sleep) {
+      sleep.value = sleepValue;
+      sleep.addEventListener('change', () => setSleepTimer(sleep.value));
+    }
+    syncCaptionButton();
+    if (sleepEndsAt) setSleepLabel(formatSleepLeft(sleepEndsAt - Date.now()));
+    else if (sleepEndOfTrack) setSleepLabel('at end');
+  }
+
+  if (chrome.runtime?.id) {
+    chrome.storage.local.get('captionsEnabled', (result) => {
+      if (chrome.runtime?.id) {
+        captionsOn = result.captionsEnabled === true;
+        syncCaptionButton();
+      }
+    });
+  }
+
   function clearPendingNavigationRetry() {
     if (pendingNavigationRetry) {
       clearTimeout(pendingNavigationRetry);
@@ -2544,6 +2771,56 @@
 
         .ytap-download { display: none; } /* Moved to native bar */
 
+        .ytap-caption {
+          margin: 8px 12px 0;
+          padding: 6px 8px;
+          border-radius: 8px;
+          background: var(--ytap-bg-elevated);
+          color: var(--ytap-text);
+          font-size: 12px;
+          line-height: 1.5;
+          text-align: center;
+          max-height: 4.6em;
+          overflow: hidden;
+        }
+        .ytap-extras {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 8px 12px 10px;
+        }
+        .ytap-cc {
+          background: var(--ytap-bg-elevated);
+          border: 1px solid var(--ytap-border);
+          color: var(--ytap-text-secondary);
+          font-size: 10px;
+          font-weight: 700;
+          padding: 4px 9px;
+          border-radius: 9999px;
+          cursor: pointer;
+        }
+        .ytap-cc[aria-pressed="true"] {
+          background: var(--ytap-accent);
+          border-color: var(--ytap-accent);
+          color: #fff;
+        }
+        .ytap-extras select {
+          background: var(--ytap-bg-elevated);
+          border: 1px solid var(--ytap-border);
+          color: var(--ytap-text-secondary);
+          font-size: 10px;
+          font-weight: 600;
+          padding: 4px 6px;
+          border-radius: 9999px;
+          outline: none;
+          cursor: pointer;
+        }
+        .ytap-sleep-left {
+          font-size: 10px;
+          font-variant-numeric: tabular-nums;
+          color: var(--ytap-text-secondary);
+        }
+
         .ytap-speed {
           margin-left: auto;
           flex-shrink: 0;
@@ -2671,6 +2948,23 @@
             </select>
           </div>
         </div>
+
+        <!-- Captions + sleep timer -->
+        <div class="ytap-caption" id="yt-caption" dir="auto" style="display:none;"></div>
+        <div class="ytap-extras">
+          <button class="ytap-cc" id="yt-cc" aria-pressed="false" title="Show captions">CC</button>
+          <select id="yt-sleep" aria-label="Sleep timer" title="Sleep timer">
+            <option value="off">Sleep: off</option>
+            <option value="15">15 min</option>
+            <option value="30">30 min</option>
+            <option value="45">45 min</option>
+            <option value="60">1 hour</option>
+            <option value="90">1.5 hours</option>
+            <option value="120">2 hours</option>
+            <option value="end">End of video</option>
+          </select>
+          <span class="ytap-sleep-left" id="yt-sleep-left"></span>
+        </div>
       </div>
     `);
 
@@ -2764,6 +3058,7 @@
         applyPlaybackSpeed(speedSelect.value);
       });
     }
+    wireExtras();
 
     // ── Drag Logic ──
     // NOTE: initialX/initialY/xOffset/yOffset deliberately use the module-level
@@ -3132,12 +3427,14 @@
           }
         }
         broadcastProgressUpdate(progress);
+        updateCaption(progress.currentTime);
 
       });
 
       el.addEventListener('ended', () => {
         if (sessionToken !== navigationRequestToken || getVideoId() !== sessionVideoId) return;
         updatePlayIcon(false);
+        onVideoEndedForSleep();
       });
 
       el.addEventListener('error', () => {
@@ -3223,6 +3520,8 @@
       formats: streamData.formats,
       currentFormatId: streamData.currentFormatId
     });
+
+    onCaptionTrackChange(loadedVideoId);
 
     // Register this tab as having active audio
     safeSend({

@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 import os
@@ -25,6 +26,11 @@ from platform_paths import downloads_dir, settings_dir
 
 class SavePathRequest(BaseModel):
     path: str
+
+
+class SubtitleSettingsRequest(BaseModel):
+    enabled: bool | None = None
+    langs: str | None = None
 
 
 class PlaylistStartRequest(BaseModel):
@@ -69,14 +75,47 @@ def load_persisted_save_path() -> Path | None:
     return None
 
 
-def persist_save_path(path: Path) -> None:
+def read_settings() -> dict:
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_settings(update: dict) -> None:
+    """Merge keys into settings.json so one setting never erases another."""
     try:
         SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(
-            json.dumps({"save_path": str(path)}), encoding="utf-8"
-        )
+        data = read_settings()
+        data.update(update)
+        tmp = SETTINGS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, SETTINGS_FILE)
     except OSError:
         traceback.print_exc()
+
+
+def persist_save_path(path: Path) -> None:
+    write_settings({"save_path": str(path)})
+
+
+DEFAULT_SUBTITLE_LANGS = "ar,en"
+_LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+
+
+def parse_langs(raw: str | None) -> list[str]:
+    out: list[str] = []
+    for part in re.split(r"[,\s;]+", raw or ""):
+        if part and _LANG_RE.match(part) and part not in out:
+            out.append(part)
+    return out[:6]
+
+
+def get_subtitle_settings() -> dict:
+    data = read_settings()
+    langs = parse_langs(data.get("subtitle_langs")) or parse_langs(DEFAULT_SUBTITLE_LANGS)
+    return {"enabled": bool(data.get("subtitles_enabled", False)), "langs": ",".join(langs)}
 
 
 SAVE_PATH = downloads_dir()
@@ -247,7 +286,7 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
 async def ping():
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.1.0-windows"}
+            "version": "1.2.0-windows"}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -568,6 +607,220 @@ async def set_save_path(
         return {"status": "error", "message": f"Invalid path: {str(exc)}"}
 
 
+_picker_lock = threading.Lock()
+
+_WIN_PICKER_PS = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.StartPosition = 'Manual'
+$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.Show()
+$owner.Activate()
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = 'Choose the folder where SaveZone saves downloads'
+$dlg.ShowNewFolderButton = $true
+$start = $env:SAVEZONE_PICK_INITIAL
+if ($start -and (Test-Path -LiteralPath $start)) { $dlg.SelectedPath = $start }
+if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }
+$owner.Close()
+"""
+
+_TK_PICKER_PY = (
+    "import os,sys\n"
+    "import tkinter as tk\n"
+    "from tkinter import filedialog\n"
+    "r=tk.Tk(); r.withdraw(); r.attributes('-topmost',True)\n"
+    "p=filedialog.askdirectory(initialdir=os.environ.get('SAVEZONE_PICK_INITIAL') or None, mustexist=False)\n"
+    "sys.stdout.buffer.write((p or '').encode('utf-8'))\n"
+)
+
+
+def folder_picker_command() -> list[str] | None:
+    override = os.environ.get("SAVEZONE_PICKER_CMD")
+    if override:
+        try:
+            cmd = json.loads(override)
+            if isinstance(cmd, list) and all(isinstance(x, str) for x in cmd):
+                return cmd
+        except ValueError:
+            return None
+    if os.name == "nt":
+        encoded = base64.b64encode(_WIN_PICKER_PS.encode("utf-16-le")).decode("ascii")
+        return [
+            "powershell.exe", "-NoLogo", "-NoProfile", "-STA",
+            "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded,
+        ]
+    return [sys.executable, "-c", _TK_PICKER_PY]
+
+
+def run_folder_picker(initial: str) -> tuple[str, str]:
+    """Return (state, value): chosen|cancelled|unavailable|busy."""
+    cmd = folder_picker_command()
+    if not cmd:
+        return "unavailable", "No folder dialog is available"
+    if not _picker_lock.acquire(blocking=False):
+        return "busy", "A folder window is already open"
+    try:
+        env = {**os.environ, "SAVEZONE_PICK_INITIAL": initial}
+        kwargs: dict = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, timeout=900, env=env, **kwargs
+            )
+        except subprocess.TimeoutExpired:
+            return "cancelled", ""
+        except OSError as exc:
+            return "unavailable", str(exc)
+        out = proc.stdout.decode("utf-8", errors="replace").strip()
+        if proc.returncode != 0 and not out:
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            return "unavailable", err[-300:] or "The folder window could not open"
+        out = out.splitlines()[-1].strip() if out else ""
+        return ("chosen", out) if out else ("cancelled", "")
+    finally:
+        _picker_lock.release()
+
+
+@app.post("/settings/pick_folder")
+def pick_folder(x_savezone_auth: str | None = Header(default=None)):
+    require_auth(x_savezone_auth)
+    state, value = run_folder_picker(str(SAVE_PATH))
+    if state != "chosen":
+        return {"status": state, "message": value, "save_path": str(SAVE_PATH)}
+    try:
+        chosen = resolve_save_path(value)
+        chosen.mkdir(parents=True, exist_ok=True)
+        if not chosen.is_dir():
+            return {"status": "error", "message": "Not a folder", "save_path": str(SAVE_PATH)}
+        set_save_path_internal(chosen)
+        return {"status": "ok", "save_path": str(chosen)}
+    except Exception as exc:
+        return {"status": "error", "message": f"Invalid folder: {exc}", "save_path": str(SAVE_PATH)}
+
+
+@app.get("/settings/subtitles")
+async def get_subtitles_setting(x_savezone_auth: str | None = Header(default=None)):
+    require_auth(x_savezone_auth)
+    return get_subtitle_settings()
+
+
+@app.post("/settings/subtitles")
+async def set_subtitles_setting(
+    body: SubtitleSettingsRequest, x_savezone_auth: str | None = Header(default=None)
+):
+    require_auth(x_savezone_auth)
+    update: dict = {}
+    if body.enabled is not None:
+        update["subtitles_enabled"] = bool(body.enabled)
+    if body.langs is not None:
+        langs = parse_langs(body.langs)
+        if not langs:
+            raise HTTPException(status_code=400, detail="Use language codes such as ar,en")
+        update["subtitle_langs"] = ",".join(langs)
+    if update:
+        write_settings(update)
+    return {"status": "ok", **get_subtitle_settings()}
+
+
+_subtitle_cache: dict[str, dict] = {}
+_subtitle_cache_lock = threading.Lock()
+
+
+def fetch_subtitle_json(url: str) -> dict:
+    if not url.startswith("https://"):
+        raise ValueError("Unsupported caption URL")
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def pick_caption_track(info: dict, langs: list[str]) -> tuple[dict | None, str, bool]:
+    """Choose the best json3 track. Manual captions beat automatic ones."""
+    manual = info.get("subtitles") or {}
+    auto = info.get("automatic_captions") or {}
+    for lang in langs:
+        for source, is_auto in ((manual, False), (auto, True)):
+            keys = [k for k in source if k == lang or k.startswith(lang + "-")]
+            keys.sort(key=lambda k: (k != lang, "-orig" not in k, len(k)))
+            for key in keys:
+                for fmt in source[key] or []:
+                    if fmt.get("ext") == "json3" and fmt.get("url"):
+                        return fmt, key, is_auto
+    return None, "", False
+
+
+def parse_json3_cues(data: dict) -> list[dict]:
+    cues: list[dict] = []
+    for ev in data.get("events") or []:
+        segs = ev.get("segs")
+        if not segs:
+            continue
+        text = "".join(str(seg.get("utf8", "")) for seg in segs)
+        text = " ".join(text.split())
+        if not text:
+            continue
+        start = float(ev.get("tStartMs", 0)) / 1000.0
+        dur = float(ev.get("dDurationMs", 0)) / 1000.0
+        cues.append({"start": round(start, 3), "end": round(start + max(dur, 0.5), 3), "text": text})
+    cues.sort(key=lambda c: c["start"])
+    for i in range(len(cues) - 1):  # no overlap, so the player shows one line
+        if cues[i]["end"] > cues[i + 1]["start"]:
+            cues[i]["end"] = cues[i + 1]["start"]
+    return [c for c in cues if c["end"] > c["start"]]
+
+
+@app.get("/subtitles/{video_id}")
+def get_subtitles(
+    video_id: str,
+    lang: str = "",
+    x_savezone_auth: str | None = Header(default=None),
+):
+    require_auth(x_savezone_auth)
+    video_id = sanitize_video_id(video_id)
+    langs = parse_langs(lang) or parse_langs(get_subtitle_settings()["langs"])
+    cache_key = f"{video_id}:{','.join(langs)}"
+    with _subtitle_cache_lock:
+        cached = _subtitle_cache.get(cache_key)
+    if cached:
+        return cached
+    try:
+        with yt_dlp.YoutubeDL(get_ydl_common_opts()) as ydl:  # type: ignore[arg-type]
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+        track, key, is_auto = pick_caption_track(info, langs)
+        if track is None:
+            available = sorted(set((info.get("subtitles") or {}).keys()) | set(
+                k for k in (info.get("automatic_captions") or {}) if k.endswith("-orig")))
+            raise HTTPException(
+                status_code=404,
+                detail="No captions in: " + ", ".join(langs)
+                + ((". Available: " + ", ".join(available[:8])) if available else ""),
+            )
+        cues = parse_json3_cues(fetch_subtitle_json(track["url"]))
+        if not cues:
+            raise HTTPException(status_code=404, detail="The caption track is empty")
+        result = {"lang": key, "auto": is_auto, "cues": cues}
+        with _subtitle_cache_lock:
+            if len(_subtitle_cache) > 20:
+                _subtitle_cache.clear()
+            _subtitle_cache[cache_key] = result
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").warning("Caption lookup failed for %s: %s", video_id, exc)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.get("/check_file_exists")
 async def check_file_exists(
     filename: str, x_savezone_auth: str | None = Header(default=None)
@@ -801,7 +1054,7 @@ def run_single_download(
     )
     mode = "audio" if is_audio_request else "video"
 
-    def build_opts(fmt: str) -> dict:
+    def build_opts(fmt: str, with_subs: bool = True) -> dict:
         opts = {
             **get_ydl_common_opts(pin_android=(fmt == "18")),
             "format": fmt,
@@ -823,26 +1076,47 @@ def run_single_download(
                     "preferredquality": "0",
                 }
             ]
+        sub_cfg = get_subtitle_settings()
+        if sub_cfg["enabled"] and with_subs:
+            # Sidecar .srt files next to the download. A failed caption fetch
+            # makes yt-dlp raise, so the loop below retries without subtitles.
+            opts.update(
+                writesubtitles=True,
+                writeautomaticsub=True,
+                subtitleslangs=sub_cfg["langs"].split(","),
+                subtitlesformat="srt/vtt/best",
+            )
+            opts["postprocessors"] = list(opts.get("postprocessors", [])) + [
+                {"key": "FFmpegSubtitlesConvertor", "format": "srt", "when": "before_dl"}
+            ]
         return opts
 
     try:
         last_error: Exception | None = None
+        subs_on = get_subtitle_settings()["enabled"]
         for fmt in (format_id or "best", "18"):
-            try:
-                with yt_dlp.YoutubeDL(build_opts(fmt)) as ydl:  # type: ignore[arg-type]
-                    ydl.download(
-                        [f"https://www.youtube.com/watch?v={video_id}"]
-                    )
-                last_error = None
+            for with_subs in ((True, False) if subs_on else (False,)):
+                try:
+                    with yt_dlp.YoutubeDL(build_opts(fmt, with_subs)) as ydl:  # type: ignore[arg-type]
+                        ydl.download(
+                            [f"https://www.youtube.com/watch?v={video_id}"]
+                        )
+                    last_error = None
+                    break
+                except ValueError:
+                    raise  # user halted — do not retry
+                except Exception as exc:
+                    last_error = exc
+                    with _downloads_lock:
+                        entry = ACTIVE_DOWNLOADS.get(dl_id)
+                        if entry is not None:
+                            entry["phase"] = (
+                                "Subtitles unavailable — saving without them..."
+                                if with_subs and subs_on
+                                else "Format unavailable — falling back..."
+                            )
+            if last_error is None:
                 break
-            except ValueError:
-                raise  # user halted — do not retry
-            except Exception as exc:
-                last_error = exc
-                with _downloads_lock:
-                    entry = ACTIVE_DOWNLOADS.get(dl_id)
-                    if entry is not None:
-                        entry["phase"] = "Format unavailable — falling back..."
         if last_error is not None:
             raise last_error
 

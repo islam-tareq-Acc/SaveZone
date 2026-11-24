@@ -123,3 +123,10 @@ uv export --no-dev --no-emit-project --format requirements-txt --output-file req
 ```
 
 Re-run setup after a dependency change. Do not overwrite an existing user's runtime or Downloads folder with test files. Logs may contain private paths or media titles, so review them before sharing.
+
+## 1.2.0
+- Folder picker: "Browse..." button in Save Location opens a Windows folder dialog (mouse). Typed path stays as a fallback.
+- Subtitles: optional .srt files saved next to downloads (Settings > Save subtitles, languages default ar,en) and captions shown in the mini-player (CC button).
+- Sleep timer in the mini-player: 15-120 min or end of video, fades out then pauses.
+- If a caption cannot be fetched, the download retries without subtitles so the media still saves.
+- Not verified on real Windows/Brave: the PowerShell folder dialog and real YouTube captions.
