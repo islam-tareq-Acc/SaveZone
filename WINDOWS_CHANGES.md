@@ -1,4 +1,11 @@
 
+# Time Range picker 1.5.0, 28 November 2026
+
+- Replaced the per-card period pills with one Time Range dropdown for the whole Listening History panel (user request with reference design): presets Today, Yesterday, Last 24 Hours, Last 7 Days, Last 14 Days, Last 30 Days, This Month, Last Month, All time, plus custom Start/End date pickers with an Apply button. The choice applies to both stat cards and is saved across popup opens (rangePreset / rangeStart / rangeEnd).
+- The "Daily listening - last 7 days" chart is unchanged and still fixed to 7 days.
+- Note: usage history is recorded per calendar day, so "Last 24 Hours" covers today and yesterday (day granularity).
+- Verification: popup.js syntax checked with Node; 234 pytest tests pass; in real Chrome (Linux, Xvfb) the unpacked 1.5.0 popup with seeded history showed correct sums for each preset and a custom range, and the choice persisted across reopen. Not tested: Windows, Brave, real YouTube.
+
 # Stats filtering 1.4.0, 28 November 2026
 
 - The Bandwidth saved card now has its own Today / 7d / 30d / All period pills, independent of the Time listened card. Each card filters its own numbers, and each card's label names the active period.

@@ -10,8 +10,7 @@ let displaySavedBytes = 0;
 let displayDuration = 0;
 let displayUsed = 0;
 let usageHistory = {};
-let currentFilterRange = 'all';
-let currentBandwidthRange = 'all';
+let currentRange = { preset: 'all', start: null, end: null };
 let isMuted = false;
 let previousVolume = 100;
 let isRestricted = false;
@@ -221,14 +220,30 @@ function showConfirmDialog(message, confirmText = 'Confirm', cancelText = 'Cance
 // ── Stats ────────────────────────────────────────────────
 
 function dateInRange(dateStr, range, todayStr, nowTime) {
-  if (range === 'all') return true;
-  if (range === 'today') return dateStr === todayStr;
+  if (range.preset === 'all') return true;
+  if (range.preset === 'custom') {
+    if (range.start && dateStr < range.start) return false;
+    if (range.end && dateStr > range.end) return false;
+    return true;
+  }
   const parts = dateStr.split('-');
   if (parts.length !== 3) return false;
+  if (range.preset === 'month') {
+    return dateStr.slice(0, 7) === todayStr.slice(0, 7);
+  }
+  if (range.preset === 'lastmonth') {
+    const d = new Date(parseInt(todayStr.slice(0, 4), 10), parseInt(todayStr.slice(5, 7), 10) - 2, 1);
+    const prev = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    return dateStr.slice(0, 7) === prev;
+  }
   const pastDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
   const daysDiff = (nowTime - pastDate.getTime()) / (1000 * 3600 * 24);
-  if (range === 'week') return daysDiff <= 7;
-  if (range === 'month') return daysDiff <= 30;
+  if (range.preset === 'today') return dateStr === todayStr;
+  if (range.preset === 'yesterday') return daysDiff > 0 && daysDiff < 2 && dateStr !== todayStr;
+  if (range.preset === '24h') return daysDiff < 2;
+  if (range.preset === '7d') return daysDiff <= 7;
+  if (range.preset === '14d') return daysDiff <= 14;
+  if (range.preset === '30d') return daysDiff <= 30;
   return true;
 }
 
@@ -241,18 +256,13 @@ function calculateFilteredStats(refBitrate) {
   const nowTime = new Date().getTime();
 
   for (const dateStr in usageHistory) {
+    if (!dateInRange(dateStr, currentRange, todayStr, nowTime)) continue;
     const dur = usageHistory[dateStr].duration || 0;
     const used = (usageHistory[dateStr].used || 0);
-
-    if (dateInRange(dateStr, currentBandwidthRange, todayStr, nowTime)) {
-      const theoreticalVideoBytes = (refBitrate * 1000 / 8) * dur;
-      filteredBW += Math.max(0, theoreticalVideoBytes - used);
-    }
-
-    if (dateInRange(dateStr, currentFilterRange, todayStr, nowTime)) {
-      filteredDur += dur;
-      filteredUsed += used;
-    }
+    const theoreticalVideoBytes = (refBitrate * 1000 / 8) * dur;
+    filteredBW += Math.max(0, theoreticalVideoBytes - used);
+    filteredDur += dur;
+    filteredUsed += used;
   }
   displaySavedBytes = filteredBW;
   displayDuration = filteredDur;
@@ -335,11 +345,52 @@ function updateQualityUI() {
   }
 }
 
+const RANGE_LABELS = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  '24h': 'Last 24 Hours',
+  '7d': 'Last 7 Days',
+  '14d': 'Last 14 Days',
+  '30d': 'Last 30 Days',
+  month: 'This Month',
+  lastmonth: 'Last Month',
+  all: 'All time'
+};
+
+function rangeLabel(range) {
+  if (range.preset === 'custom' && (range.start || range.end)) {
+    const fmt = (s) => {
+      const p = s.split('-');
+      return `${parseInt(p[1], 10)}/${parseInt(p[2], 10)}`;
+    };
+    return `${range.start ? fmt(range.start) : '…'} - ${range.end ? fmt(range.end) : '…'}`;
+  }
+  return RANGE_LABELS[range.preset] || 'All time';
+}
+
 function rangeSuffix(range) {
-  if (range === 'today') return 'today';
-  if (range === 'week') return 'last 7 days';
-  if (range === 'month') return 'last 30 days';
-  return 'overall';
+  if (range.preset === 'all') return 'overall';
+  return rangeLabel(range).toLowerCase();
+}
+
+function updateRangeUI() {
+  const btnLabel = document.getElementById('rangeBtnLabel');
+  if (btnLabel) btnLabel.textContent = rangeLabel(currentRange);
+  document.querySelectorAll('#rangePresets button').forEach(b => {
+    b.classList.toggle('active', b.dataset.preset === currentRange.preset);
+  });
+}
+
+function setRange(range) {
+  currentRange = range;
+  chrome.storage.local.set({
+    rangePreset: range.preset,
+    rangeStart: range.start || null,
+    rangeEnd: range.end || null
+  });
+  updateRangeUI();
+  calculateFilteredStats(getRefBitrate());
+  updateUI();
 }
 
 function renderWeeklyChart() {
@@ -400,8 +451,8 @@ function updateStatsLabels() {
   if (bandwidthUsedValue) bandwidthUsedValue.textContent = formatBytes(displayUsed);
 
   const labels = document.querySelectorAll('.stat-card .stat-label');
-  if (labels[0]) labels[0].textContent = `Bandwidth saved (${rangeSuffix(currentBandwidthRange)})`;
-  if (labels[1]) labels[1].textContent = `Time listened (${rangeSuffix(currentFilterRange)})`;
+  if (labels[0]) labels[0].textContent = `Bandwidth saved (${rangeSuffix(currentRange)})`;
+  if (labels[1]) labels[1].textContent = `Time listened (${rangeSuffix(currentRange)})`;
 
   renderWeeklyChart();
 }
@@ -494,8 +545,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingsPanel = document.getElementById('settingsPanel');
   const closeSettingsBtn = document.getElementById('closeSettingsBtn');
   const refResolution = document.getElementById('refResolution');
-  const filterPills = document.querySelectorAll('#timeFilters .filter-pill');
-  const bwFilterPills = document.querySelectorAll('#bwFilters .filter-pill');
   const progressBar = document.getElementById('progressBar');
   const progressFill = document.getElementById('progressFill');
   const progressThumb = document.getElementById('progressThumb');
@@ -546,7 +595,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (dBtn) dBtn.style.opacity = '0.5';
     }
 
-    chrome.storage.local.get(['extensionEnabled', 'refResValue', 'userVolume', 'preferredSpeed', 'preferredFormatId', 'overlayStyle', 'timeFilterRange', 'bwFilterRange'], (result) => {
+    chrome.storage.local.get(['extensionEnabled', 'refResValue', 'userVolume', 'preferredSpeed', 'preferredFormatId', 'overlayStyle', 'rangePreset', 'rangeStart', 'rangeEnd'], (result) => {
       if (result.preferredFormatId) {
         audioQuality.value = result.preferredFormatId;
       }
@@ -554,13 +603,15 @@ document.addEventListener('DOMContentLoaded', () => {
         refResolution.value = result.refResValue;
       }
 
-      if (result.timeFilterRange) {
-        currentFilterRange = result.timeFilterRange;
-        filterPills.forEach(p => p.classList.toggle('active', p.dataset.range === currentFilterRange));
-      }
-      if (result.bwFilterRange) {
-        currentBandwidthRange = result.bwFilterRange;
-        bwFilterPills.forEach(p => p.classList.toggle('active', p.dataset.bwRange === currentBandwidthRange));
+      if (result.rangePreset) {
+        currentRange = {
+          preset: result.rangePreset,
+          start: result.rangeStart || null,
+          end: result.rangeEnd || null
+        };
+        if (rangeStart && result.rangeStart) rangeStart.value = result.rangeStart;
+        if (rangeEnd && result.rangeEnd) rangeEnd.value = result.rangeEnd;
+        updateRangeUI();
       }
       calculateFilteredStats(getRefBitrate());
       updateStatsLabels();
@@ -958,29 +1009,38 @@ document.addEventListener('DOMContentLoaded', () => {
     updateUI();
   });
 
-  // Time Pill Filters (Time listened card)
-  filterPills.forEach(pill => {
-    pill.addEventListener('click', (e) => {
-      filterPills.forEach(p => p.classList.remove('active'));
-      e.target.classList.add('active');
-      currentFilterRange = e.target.dataset.range;
-      chrome.storage.local.set({ timeFilterRange: currentFilterRange });
-      calculateFilteredStats(getRefBitrate());
-      updateUI();
+  // Time Range picker (shared by both stat cards)
+  const rangePicker = document.getElementById('rangePicker');
+  const rangeBtn = document.getElementById('rangeBtn');
+  const rangePanel = document.getElementById('rangePanel');
+  const rangeStart = document.getElementById('rangeStart');
+  const rangeEnd = document.getElementById('rangeEnd');
+  const rangeApply = document.getElementById('rangeApply');
+
+  if (rangeBtn && rangePanel) {
+    rangeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      rangePanel.style.display = rangePanel.style.display === 'none' ? 'block' : 'none';
+    });
+    rangePanel.addEventListener('click', (e) => e.stopPropagation());
+    document.addEventListener('click', () => {
+      if (rangePanel.style.display !== 'none') rangePanel.style.display = 'none';
+    });
+  }
+
+  document.querySelectorAll('#rangePresets button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      setRange({ preset: btn.dataset.preset, start: rangeStart?.value || null, end: rangeEnd?.value || null });
     });
   });
 
-  // Bandwidth Pill Filters (Bandwidth saved card)
-  bwFilterPills.forEach(pill => {
-    pill.addEventListener('click', (e) => {
-      bwFilterPills.forEach(p => p.classList.remove('active'));
-      e.target.classList.add('active');
-      currentBandwidthRange = e.target.dataset.bwRange;
-      chrome.storage.local.set({ bwFilterRange: currentBandwidthRange });
-      calculateFilteredStats(getRefBitrate());
-      updateUI();
+  if (rangeApply) {
+    rangeApply.addEventListener('click', () => {
+      if (!rangeStart?.value && !rangeEnd?.value) return;
+      setRange({ preset: 'custom', start: rangeStart.value || null, end: rangeEnd.value || null });
+      if (rangePanel) rangePanel.style.display = 'none';
     });
-  });
+  }
 
   // Message listener from background/content
   chrome.runtime.onMessage.addListener((message, sender) => {

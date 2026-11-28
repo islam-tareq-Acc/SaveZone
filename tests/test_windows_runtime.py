@@ -190,7 +190,7 @@ def test_extension_build_contains_only_extension_assets(tmp_path):
     import build_extension
     dest = build_extension.build(tmp_path / "extension")
     manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "1.4.0"
+    assert manifest["version"] == "1.5.0"
     assert not list(dest.rglob("*.py"))
     assert not list(dest.rglob("__pycache__"))
     for file in ["popup.html", "advanced.html"]:

@@ -406,15 +406,50 @@
           </svg>
         </button>
       </div>
+      <div class="range-picker" id="rangePicker">
+        <button class="range-btn" id="rangeBtn">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span id="rangeBtnLabel">All time</span>
+          <svg class="range-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+        <div class="range-panel" id="rangePanel" style="display: none;">
+          <div class="range-presets" id="rangePresets">
+            <button data-preset="today">Today</button>
+            <button data-preset="yesterday">Yesterday</button>
+            <button data-preset="24h">Last 24 Hours</button>
+            <button data-preset="7d">Last 7 Days</button>
+            <button data-preset="14d">Last 14 Days</button>
+            <button data-preset="30d">Last 30 Days</button>
+            <button data-preset="month">This Month</button>
+            <button data-preset="lastmonth">Last Month</button>
+            <button data-preset="all" class="active">All time</button>
+          </div>
+          <div class="range-custom">
+            <div class="range-dates">
+              <label class="range-date-label">Start Date
+                <input type="date" id="rangeStart">
+              </label>
+              <span class="range-arrow">&rarr;</span>
+              <label class="range-date-label">End Date
+                <input type="date" id="rangeEnd">
+              </label>
+            </div>
+            <button class="range-apply" id="rangeApply">Apply</button>
+          </div>
+        </div>
+      </div>
       <div class="stats-grid">
         <div class="stat-card bandwidth-card">
           <div class="stat-label">Bandwidth saved</div>
-          <div class="time-filters bw-filters" id="bwFilters">
-            <button class="filter-pill" data-bw-range="today">Today</button>
-            <button class="filter-pill" data-bw-range="week">7d</button>
-            <button class="filter-pill" data-bw-range="month">30d</button>
-            <button class="filter-pill active" data-bw-range="all">All</button>
-          </div>
           <div class="stats-filter">
             <select id="refResolution">
               <option value="1000">480p</option>
@@ -428,12 +463,6 @@
         </div>
         <div class="stat-card time-card">
           <div class="stat-label">Time listened</div>
-          <div class="time-filters" id="timeFilters">
-            <button class="filter-pill" data-range="today">Today</button>
-            <button class="filter-pill" data-range="week">7d</button>
-            <button class="filter-pill" data-range="month">30d</button>
-            <button class="filter-pill active" data-range="all">All</button>
-          </div>
           <div class="time-stats-row">
             <div class="mini-stat">
               <div class="stat-value" id="timeSavedValue">0m 0s</div>
