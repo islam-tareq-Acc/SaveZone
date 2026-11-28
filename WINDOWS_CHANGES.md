@@ -1,4 +1,12 @@
 
+# Stats filtering 1.4.0, 28 November 2026
+
+- The Bandwidth saved card now has its own Today / 7d / 30d / All period pills, independent of the Time listened card. Each card filters its own numbers, and each card's label names the active period.
+- Both period choices are saved and restored when the popup reopens.
+- New "Daily listening · last 7 days" bar chart under the stat cards, built from the existing usage history. Each bar is one day; hovering a bar shows that day's listening time and approximate savings. Hidden when there is no history.
+- Stats values now refresh even when no video is loaded or the extension toggle is off.
+- Verification: popup.js syntax checked with Node; 234 pytest tests pass; in real Chrome (Linux, Xvfb) the unpacked 1.4.0 popup with seeded history showed independent period filtering on both cards, persisted choices across reopen, and the daily chart. Not tested: Windows, Brave, real YouTube.
+
 # Fresh-install package (24 Nov 2026)
 Added FIRST_RUN_Brave.cmd (Python check, opens Brave extensions page and the extension folder, then runs setup+start). Update guides removed. Launcher not executed on Windows.
 

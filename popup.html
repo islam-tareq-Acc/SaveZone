@@ -409,6 +409,12 @@
       <div class="stats-grid">
         <div class="stat-card bandwidth-card">
           <div class="stat-label">Bandwidth saved</div>
+          <div class="time-filters bw-filters" id="bwFilters">
+            <button class="filter-pill" data-bw-range="today">Today</button>
+            <button class="filter-pill" data-bw-range="week">7d</button>
+            <button class="filter-pill" data-bw-range="month">30d</button>
+            <button class="filter-pill active" data-bw-range="all">All</button>
+          </div>
           <div class="stats-filter">
             <select id="refResolution">
               <option value="1000">480p</option>
@@ -439,6 +445,13 @@
             </div>
           </div>
         </div>
+      </div>
+      <div class="weekly-chart" id="weeklyChart" style="display: none;">
+        <div class="weekly-chart-header">
+          <span class="weekly-chart-title">Daily listening · last 7 days</span>
+          <span class="weekly-chart-total" id="weeklyTotal"></span>
+        </div>
+        <div class="weekly-bars" id="weeklyBars"></div>
       </div>
       <button class="reset-btn" id="resetStatsBtn">Reset History</button>
     </div>
