@@ -1,3 +1,10 @@
+# Windows launcher non-ASCII path fix 1.8.1, 30 November 2026
+
+- Fixed a crash where the engine launcher (windows_supervisor.py) died instantly on Windows with the message "Launcher failed. See supervisor.log for details." whenever its data-folder path contains non-ASCII characters (for example an Arabic Windows username inside %LOCALAPPDATA%). The supervisor printed that path to the console, and Windows consoles/pipes often use a legacy code page (cp1252) that cannot encode Arabic; the print raised UnicodeEncodeError and the whole launcher exited. stdout/stderr are now reconfigured with errors=replace at startup, so a non-ASCII path can never crash the launcher (the path is still written correctly to the UTF-8 log files).
+- A launcher failure now also prints the real error traceback to the console, instead of only pointing at supervisor.log.
+- Found by the private repo's "Windows runtime regression" check (3 failing launcher tests on a real windows-latest runner); the fix is commit fc3b104 there and both checks (CI + Windows runtime regression) are green with it.
+- Verification: reproduced the exact runner crash locally with a forced cp1252 pipe (identical "Starting SaveZone ... Launcher failed" output and UnicodeEncodeError traceback in supervisor.log); after the fix the launcher starts and all 239 pytest tests pass, including the 45 Windows-runtime and playlist tests re-run under a forced cp1252 pipe; 10 node filename checks pass; extension rebuilds cleanly. Not tested: real Windows machine, Brave, real YouTube.
+
 
 # Audio language (dubbing) 1.8.0, 30 November 2026
 
