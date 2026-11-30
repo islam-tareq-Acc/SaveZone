@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
@@ -25,8 +26,16 @@ PROJECT_DIR = Path(__file__).resolve().parent
 
 # pythonw.exe (background mode) has no console: stdout/stderr are None.
 for _name in ("stdout", "stderr"):
-    if getattr(sys, _name) is None:
+    _stream = getattr(sys, _name)
+    if _stream is None:
         setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+    elif hasattr(_stream, "reconfigure"):
+        # Windows may use a legacy code page (cp1252): a non-ASCII state dir
+        # or message must never crash the launcher with UnicodeEncodeError.
+        try:
+            _stream.reconfigure(errors="replace")
+        except (OSError, ValueError):
+            pass
 
 
 def default_state_dir() -> Path:
@@ -308,6 +317,7 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
         return 0
     except Exception:
         logger.exception("Supervisor failed")
+        traceback.print_exc()
         print("Launcher failed. See supervisor.log for details.", file=sys.stderr)
         return 1
     finally:
