@@ -235,6 +235,15 @@ body.expanded {
   color: white;
 }
 
+@keyframes sz-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.setup-icon-btn.spinning svg {
+  animation: sz-spin 0.7s linear infinite;
+}
+
 /* ===== Manual Alert ===== */
 .manual-alert {
   display: flex;

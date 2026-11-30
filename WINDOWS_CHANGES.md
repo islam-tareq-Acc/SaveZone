@@ -1,4 +1,10 @@
 
+# Copy link + refresh 1.6.0, 30 November 2026
+
+- New copy button in the popup header (link icon): copies the current YouTube video's title and canonical link together (title on the first line, URL on the second) for sharing. Title comes from the loaded session, the track row, or the tab title, whichever is available first. Uses the clipboard API with a textarea fallback. Shows an error toast when the active tab is not a YouTube video.
+- New refresh button in the popup header: re-queries the active tab and engine session and redraws the popup, with a spinning icon and a short confirmation toast. Useful after navigating to another video without reopening the popup.
+- Verification: popup.js syntax checked with Node; 234 pytest tests pass; in real Chrome (Linux, Xvfb) with a fake YouTube watch page the copy button wrote "title + canonical URL" to the clipboard and toasted, on a non-YouTube tab it showed the error toast, and refresh re-fetched state without errors. Not tested: Windows, Brave, real YouTube.
+
 # Time Range picker 1.5.0, 28 November 2026
 
 - Replaced the per-card period pills with one Time Range dropdown for the whole Listening History panel (user request with reference design): presets Today, Yesterday, Last 24 Hours, Last 7 Days, Last 14 Days, Last 30 Days, This Month, Last Month, All time, plus custom Start/End date pickers with an Apply button. The choice applies to both stat cards and is saved across popup opens (rangePreset / rangeStart / rangeEnd).

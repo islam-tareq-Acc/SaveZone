@@ -11,6 +11,7 @@ let displayDuration = 0;
 let displayUsed = 0;
 let usageHistory = {};
 let currentRange = { preset: 'all', start: null, end: null };
+let lastCopiedShareText = '';
 let isMuted = false;
 let previousVolume = 100;
 let isRestricted = false;
@@ -1131,37 +1132,104 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Initial state fetch: Try active tab first, fallback to background session
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    const activeTab = tabs[0];
-    const isYouTube = activeTab?.url?.includes('youtube.com');
+  function refreshPopupState(showFeedback) {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const activeTab = tabs[0];
+      const isYouTube = activeTab?.url?.includes('youtube.com');
 
-    if (activeTab && isYouTube) {
-      chrome.tabs.sendMessage(activeTab.id, { type: 'GET_STATUS' }, (response) => {
-        if (chrome.runtime.lastError || !response) {
-          fetchBackgroundSession();
+      if (activeTab && isYouTube) {
+        chrome.tabs.sendMessage(activeTab.id, { type: 'GET_STATUS' }, (response) => {
+          if (chrome.runtime.lastError || !response) {
+            fetchBackgroundSession();
+          } else {
+            currentAudioInfo = response.audioUrl ? response : null;
+            if (currentAudioInfo && !currentAudioInfo.formats) currentAudioInfo.formats = [];
+            isPlaying = response.isPlaying;
+            setQuickPlaybackSpeedUI(response.currentSpeed || response.preferredSpeed || '1');
+            if (Number.isFinite(response.volume)) {
+              hasAuthoritativePopupVolume = true;
+              applyPopupVolumeState(response.volume);
+            }
+
+            // SYNC MASTER TOGGLE WITH TAB'S STATE
+            if (response.isEnabled !== undefined) {
+              const toggleInput = masterToggle?.querySelector('input');
+              if (toggleInput) toggleInput.checked = response.isEnabled;
+            }
+
+            updateUI();
+          }
+          if (showFeedback) {
+            const btn = document.getElementById('refreshPopupBtn');
+            if (btn) btn.classList.remove('spinning');
+            showToast('Popup refreshed', 'success', 1500);
+          }
+        });
+      } else {
+        fetchBackgroundSession();
+        if (showFeedback) {
+          const btn = document.getElementById('refreshPopupBtn');
+          if (btn) btn.classList.remove('spinning');
+          showToast('Popup refreshed', 'success', 1500);
+        }
+      }
+    });
+  }
+
+  const refreshPopupBtn = document.getElementById('refreshPopupBtn');
+  if (refreshPopupBtn) {
+    refreshPopupBtn.addEventListener('click', () => {
+      refreshPopupBtn.classList.add('spinning');
+      refreshPopupState(true);
+    });
+  }
+
+  // Copy video link + title for sharing
+  const copyLinkBtn = document.getElementById('copyLinkBtn');
+  if (copyLinkBtn) {
+    copyLinkBtn.addEventListener('click', () => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const activeTab = tabs[0];
+        const videoId = extractVideoIdPopup(activeTab?.url);
+        if (!videoId) {
+          showToast('Open a YouTube video first to copy its link.', 'error', 3000);
+          return;
+        }
+        const url = 'https://www.youtube.com/watch?v=' + videoId;
+        let title = (currentAudioInfo && currentAudioInfo.title) || '';
+        if (!title) {
+          const titleEl = document.getElementById('trackTitle');
+          if (titleEl && titleEl.textContent && titleEl.textContent !== '-') title = titleEl.textContent;
+        }
+        if (!title) {
+          title = (activeTab.title || '').replace(/\s*-\s*YouTube\s*$/, '').trim();
+        }
+        const text = title ? `${title}\n${url}` : url;
+        const done = () => {
+          lastCopiedShareText = text;
+          showToast('Video link and title copied', 'success', 2500);
+        };
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); done(); }
+          catch (e) { showToast('Could not copy. Copy the address from the browser instead.', 'error', 3000); }
+          ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(fallbackCopy);
         } else {
-          currentAudioInfo = response.audioUrl ? response : null;
-          if (currentAudioInfo && !currentAudioInfo.formats) currentAudioInfo.formats = [];
-          isPlaying = response.isPlaying;
-          setQuickPlaybackSpeedUI(response.currentSpeed || response.preferredSpeed || '1');
-          if (Number.isFinite(response.volume)) {
-            hasAuthoritativePopupVolume = true;
-            applyPopupVolumeState(response.volume);
-          }
-
-          // SYNC MASTER TOGGLE WITH TAB'S STATE
-          if (response.isEnabled !== undefined) {
-            const toggleInput = masterToggle?.querySelector('input');
-            if (toggleInput) toggleInput.checked = response.isEnabled;
-          }
-
-          updateUI();
+          fallbackCopy();
         }
       });
-    } else {
-      fetchBackgroundSession();
-    }
-  });
+    });
+  }
+
+  refreshPopupState(false);
 
   function fetchBackgroundSession() {
     chrome.runtime.sendMessage({ type: 'GET_CURRENT_AUDIO' }, (response) => {
