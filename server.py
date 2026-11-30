@@ -334,6 +334,7 @@ def collect_and_dedupe_formats(info: dict) -> dict:
                     "abr": round(fmt.get("abr", 0) or 0),
                     "filesize": filesize,
                     "acodec": acodec,
+                    "language": fmt.get("language"),
                     "codec_rank": audio_codec_rank(acodec),
                     "quality_label": f"{round(fmt.get('abr', 0) or 0)} kbps",
                 }
@@ -365,9 +366,11 @@ def collect_and_dedupe_formats(info: dict) -> dict:
     )
 
     def dedupe_audio(formats: list[dict]) -> list[dict]:
-        seen: dict[int, dict] = {}
+        seen: dict[tuple, dict] = {}
         for fmt in formats:
-            bucket = round(fmt["abr"] / 32) * 32
+            # Bucket per language too, so a dubbed track is never merged
+            # away against the original-language track of similar bitrate.
+            bucket = (fmt.get("language") or "", round(fmt["abr"] / 32) * 32)
             if (
                 bucket not in seen
                 or fmt["codec_rank"] < seen[bucket]["codec_rank"]
@@ -397,6 +400,7 @@ def collect_and_dedupe_formats(info: dict) -> dict:
         "title": info.get("title", "YouTube Video"),
         "audio_formats": dedupe_audio(audio_formats),
         "audio_formats_all": audio_formats,
+        "audio_languages": list_audio_languages(audio_formats),
         "video_formats": dedupe_video(video_formats),
         "video_formats_all": video_formats,
     }
@@ -1709,7 +1713,7 @@ async def cancel_download(
     return {"status": "success"}
 
 
-def select_audio_format(info: dict, format_id: str | None) -> tuple[dict | None, list]:
+def select_audio_format(info: dict, format_id: str | None, audio_lang: str | None = None) -> tuple[dict | None, list]:
     """Pick the playback format from extracted info.
 
     Returns (chosen, ordered_formats). YouTube serves DASH itags (m4a and
@@ -1730,6 +1734,7 @@ def select_audio_format(info: dict, format_id: str | None) -> tuple[dict | None,
             "ext": fmt.get("ext"),
             "abr": fmt.get("abr", 0) or fmt.get("tbr", 0),
             "url": fmt.get("url"),
+            "language": fmt.get("language"),
             "http_headers": fmt.get("http_headers") or info.get("http_headers") or {},
         }
         # Manifest-only and URL-less entries cannot be proxied as media files.
@@ -1768,9 +1773,30 @@ def select_audio_format(info: dict, format_id: str | None) -> tuple[dict | None,
                 # always fall back to the reliable progressive source.
                 chosen = None
 
+    if not chosen and audio_lang:
+        # Dubbed audio: pick the best playable audio-only track in the
+        # requested language. Progressive formats never carry dubs.
+        lang_matches = [f for f in ranked if (f.get("language") or "") == audio_lang]
+        if lang_matches:
+            chosen = lang_matches[0]
+
     if not chosen:
         chosen = progressive[0] if progressive else (ranked[0] if ranked else None)
     return chosen, ordered_formats
+
+
+def list_audio_languages(audio_formats: list) -> list:
+    """Distinct playable audio languages, best format each, original first."""
+    best: dict[str, dict] = {}
+    for fmt in audio_formats:
+        code = fmt.get("language") or ""
+        if code not in best or (fmt.get("abr") or 0) > (best[code].get("abr") or 0):
+            best[code] = {
+                "code": code or None,
+                "format_id": fmt.get("format_id"),
+                "abr": round(fmt.get("abr") or 0),
+            }
+    return sorted(best.values(), key=lambda item: (item["code"] is not None, item["code"] or ""))
 
 
 def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
@@ -1811,6 +1837,7 @@ def get_stream(
     request: Request,
     video_id: str,
     format_id: str | None = None,
+    audio_lang: str | None = None,
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
@@ -1821,7 +1848,7 @@ def get_stream(
             info = ydl.extract_info(
                 f"https://www.youtube.com/watch?v={video_id}", download=False
             )
-        chosen, ordered_formats = select_audio_format(info, format_id)
+        chosen, ordered_formats = select_audio_format(info, format_id, audio_lang)
         if not chosen:
             raise HTTPException(
                 status_code=400, detail="No audio format found for this video"
@@ -1856,6 +1883,7 @@ def get_stream(
             "bitrate": chosen["abr"],
             "formats": [{k: v for k, v in fmt.items() if k != "http_headers"} for fmt in ordered_formats],
             "current_format_id": chosen["format_id"],
+            "audio_languages": list_audio_languages(ordered_formats),
         }
     except HTTPException:
         raise

@@ -28,7 +28,8 @@
     }
   }
 
-  let currentVideoId = null;
+let currentVideoId = null;
+let preferredAudioLang = null;
   let audioElement = null;
   const root_RA = (typeof SaveZoneRemoteAudio !== 'undefined') ? SaveZoneRemoteAudio : null;
   // Play audio from the extension's offscreen page first; fall back to a page-level
@@ -256,7 +257,8 @@
               duration: currentAudioInfo.duration,
               bitrate: currentAudioInfo.bitrate,
               formats: currentAudioInfo.formats,
-              currentFormatId: currentAudioInfo.currentFormatId
+              currentFormatId: currentAudioInfo.currentFormatId,
+              audioLanguages: currentAudioInfo.audioLanguages || []
             });
           }).catch(e => {
             // AbortError = normal pause() interrupted play() — not an expired URL.
@@ -2303,7 +2305,7 @@
     return null;
   }
 
-  async function fetchStreamUrl(videoId, formatId = null, controller = null) {
+  async function fetchStreamUrl(videoId, formatId = null, controller = null, audioLang = null) {
     const activeController = controller || new AbortController();
     let didTimeout = false;
     let timeout = null;
@@ -2316,7 +2318,10 @@
       }, 60000);
 
       let fetchUrl = `/stream/${videoId}`;
-      if (formatId) fetchUrl += `?format_id=${formatId}`;
+      const params = [];
+      if (formatId) params.push(`format_id=${encodeURIComponent(formatId)}`);
+      if (audioLang) params.push(`audio_lang=${encodeURIComponent(audioLang)}`);
+      if (params.length) fetchUrl += `?${params.join('&')}`;
 
       debugLog('[SaveZone] Fetching stream URL for:', videoId);
       const response = await engineFetchViaBackground(fetchUrl);
@@ -2378,7 +2383,8 @@
         duration: data.duration,
         bitrate: data.bitrate,
         formats: data.formats,
-        currentFormatId: data.current_format_id
+        currentFormatId: data.current_format_id,
+        audioLanguages: data.audio_languages || []
       };
     } catch (error) {
       if (error.name === 'AbortError') {
@@ -2990,6 +2996,7 @@
         <div class="ytap-caption" id="yt-caption" dir="auto" style="display:none;"></div>
         <div class="ytap-extras">
           <button class="ytap-cc" id="yt-cc" aria-pressed="false" title="Show captions">CC</button>
+          <select id="yt-alang" aria-label="Audio language" title="Audio language" style="display:none;"></select>
           <select id="yt-sleep" aria-label="Sleep timer" title="Sleep timer">
             <option value="off">Sleep: off</option>
             <option value="15">15 min</option>
@@ -3057,6 +3064,37 @@
     });
   }
 
+  // Apply a dubbed-audio language choice: store it, drop the explicit
+  // quality format (it belongs to the previous language), and reload the
+  // current video keeping the playback position.
+  function applyAudioLang(lang) {
+    preferredAudioLang = lang || null;
+    if (chrome.runtime?.id) {
+      chrome.storage.local.set({ preferredAudioLang: preferredAudioLang });
+      chrome.storage.local.remove('preferredFormatId');
+    }
+    if (isEnabled) {
+      // Force reload with an explicit id: processCurrentVideo() without arguments
+      // early-returns when loadingVideoId is stale (e.g. after a failed load),
+      // which would silently drop the language switch.
+      const reloadId = getVideoId();
+      if (!reloadId) return;
+      pendingResumeTime = audioElement ? audioElement.currentTime : 0;
+      currentVideoId = null; // force reload detection
+      processCurrentVideo(true, reloadId);
+    }
+  }
+
+  function audioLangName(code) {
+    if (!code) return 'Original';
+    try {
+      const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+      return dn.of(String(code).replace('_', '-')) || code;
+    } catch (e) {
+      return code;
+    }
+  }
+
   function attachPlayerEvents() {
     const playBtn = document.getElementById('yt-play');
     const hideBtn = document.getElementById('yt-hide');
@@ -3122,7 +3160,18 @@
           ta.remove();
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done).catch(fallbackCopy);
+          // clipboard.writeText can stay pending forever when the document is
+          // not focused (permission 'granted' is not enough). Race it against
+          // a timeout so the textarea fallback still runs and the user always
+          // gets feedback.
+          let settled = false;
+          const guard = setTimeout(() => {
+            if (!settled) { settled = true; fallbackCopy(); }
+          }, 1500);
+          navigator.clipboard.writeText(text).then(
+            () => { if (!settled) { settled = true; clearTimeout(guard); done(); } },
+            () => { if (!settled) { settled = true; clearTimeout(guard); fallbackCopy(); } }
+          );
         } else {
           fallbackCopy();
         }
@@ -3164,6 +3213,14 @@
       });
     }
     wireExtras();
+
+    const alangSelect = document.getElementById('yt-alang');
+    if (alangSelect) {
+      alangSelect.addEventListener('change', () => {
+        applyAudioLang(alangSelect.value || null);
+        showPlayerFeedback('Audio: ' + audioLangName(alangSelect.value || null));
+      });
+    }
 
     // ── Drag Logic ──
     // NOTE: initialX/initialY/xOffset/yOffset deliberately use the module-level
@@ -3422,6 +3479,33 @@
     if (durationEl) {
       durationEl.textContent = formatTimeShort(trackInfo.duration);
     }
+
+    // Dubbed-audio language selector (hidden until the track info arrives)
+    const alang = document.getElementById('yt-alang');
+    if (alang && trackInfo.audioLanguages) {
+      alang.innerHTML = '';
+      const langs = trackInfo.audioLanguages;
+      if (langs.length > 1) {
+        langs.forEach(l => {
+          const opt = document.createElement('option');
+          opt.value = l.code || '';
+          opt.textContent = audioLangName(l.code);
+          alang.appendChild(opt);
+        });
+        alang.value = preferredAudioLang || '';
+        alang.disabled = false;
+        alang.title = 'Audio language';
+      } else {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Original only';
+        alang.appendChild(opt);
+        alang.value = '';
+        alang.disabled = true;
+        alang.title = 'This video has no dubbed audio tracks';
+      }
+      alang.style.display = 'block';
+    }
   }
 
   function initAudioPlayer(streamData, startTime = 0, loadToken = navigationRequestToken, loadedVideoId = currentVideoId) {
@@ -3623,7 +3707,8 @@
       duration: streamData.duration,
       bitrate: streamData.bitrate,
       formats: streamData.formats,
-      currentFormatId: streamData.currentFormatId
+      currentFormatId: streamData.currentFormatId,
+      audioLanguages: streamData.audioLanguages || []
     });
 
     onCaptionTrackChange(loadedVideoId);
@@ -3752,8 +3837,9 @@
     }
 
     debugLog(`[SaveZone:DEBUG] Awaiting chrome.storage.local.get for session ${initialSessionId}`);
-    const prefs = await chrome.storage.local.get('preferredFormatId');
+    const prefs = await chrome.storage.local.get(['preferredFormatId', 'preferredAudioLang']);
     debugLog(`[SaveZone:DEBUG] Storage prefs loaded: ${JSON.stringify(prefs)}`);
+    preferredAudioLang = prefs.preferredAudioLang || null;
 
     const isNavValid = isCurrentNavigation(token, videoId, initialSessionId);
     debugLog(`[SaveZone:DEBUG] After storage get, isCurrentNavigation=${isNavValid}, chrome.runtime?.id=${!!chrome.runtime?.id}`);
@@ -3766,6 +3852,7 @@
       return;
     }
     const formatId = prefs.preferredFormatId || null;
+    const audioLang = prefs.preferredAudioLang || null;
 
     debugLog(`[SaveZone:DEBUG] Creating AbortController for session ${initialSessionId}, token=${token}`);
     activeSession.requestController = new AbortController();
@@ -3774,7 +3861,7 @@
     let streamData = null;
     try {
       debugLog(`[SaveZone:DEBUG] Awaiting fetchStreamUrl for session ${initialSessionId}`);
-      streamData = await fetchStreamUrl(videoId, formatId, activeSession.requestController);
+      streamData = await fetchStreamUrl(videoId, formatId, activeSession.requestController, audioLang);
       debugLog(`[SaveZone:DEBUG] fetchStreamUrl resolved, streamData=${streamData ? 'exists' : 'null'}`);
     } catch (error) {
       console.error(`[SaveZone:Stream:${token}] Request failed | videoId=${videoId} | error=${error.message}`);
@@ -3945,13 +4032,21 @@
       sendResponse({ success: true });
       return true;
     } else if (message.type === 'CHANGE_FORMAT') {
-      if (currentVideoId && isEnabled) {
-        // Force refresh of the current video to grab the new format from server/storage
-        const currentPos = audioElement ? audioElement.currentTime : 0;
-        pendingResumeTime = currentPos;
-        currentVideoId = null; // force reload detection
-        processCurrentVideo();
+      if (isEnabled) {
+        // Force refresh of the current video to grab the new format from server/storage.
+        // Pass forceReload + explicit id so a stale loadingVideoId from a failed load
+        // cannot silently drop the change.
+        const reloadId = getVideoId();
+        if (reloadId) {
+          pendingResumeTime = audioElement ? audioElement.currentTime : 0;
+          currentVideoId = null; // force reload detection
+          processCurrentVideo(true, reloadId);
+        }
       }
+      sendResponse({ success: true });
+      return true;
+    } else if (message.type === 'SET_AUDIO_LANG') {
+      applyAudioLang(message.lang);
       sendResponse({ success: true });
       return true;
     } else if (message.type === 'TOGGLE_FROM_POPUP') {
@@ -3981,6 +4076,8 @@
         artist: currentAudioInfo?.artist || document.querySelector('.yt-audio-player-info')?.textContent || '',
         formats: currentAudioInfo?.formats || [],
         currentFormatId: currentAudioInfo?.currentFormatId || null,
+        audioLanguages: currentAudioInfo?.audioLanguages || [],
+        audioLang: preferredAudioLang || null,
         videoId: currentVideoId,
         isLoading: isLoading,
         isEnabled: isEnabled,

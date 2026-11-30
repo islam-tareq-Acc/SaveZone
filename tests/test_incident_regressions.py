@@ -120,3 +120,46 @@ def test_url_less_and_manifest_formats_are_not_chosen():
     chosen, menu = server.select_audio_format(info, None)
     assert chosen['format_id'] == '18'
     assert not menu
+
+
+def dubbed_info():
+    return {'title': 'Dubbed', 'formats': [
+        {'format_id': '18', 'ext': 'mp4', 'url': 'https://media.invalid/prog',
+         'acodec': 'aac', 'vcodec': 'h264', 'http_headers': {}},
+        {'format_id': '251', 'ext': 'webm', 'url': 'https://media.invalid/orig',
+         'acodec': 'opus', 'vcodec': 'none', 'abr': 130, 'language': None, 'http_headers': {}},
+        {'format_id': '251-ar', 'ext': 'webm', 'url': 'https://media.invalid/ar',
+         'acodec': 'opus', 'vcodec': 'none', 'abr': 128, 'language': 'ar', 'http_headers': {}},
+        {'format_id': '251-en', 'ext': 'webm', 'url': 'https://media.invalid/en',
+         'acodec': 'opus', 'vcodec': 'none', 'abr': 129, 'language': 'en-US', 'http_headers': {}},
+    ]}
+
+
+def test_audio_lang_selects_dubbed_track():
+    chosen, menu = server.select_audio_format(dubbed_info(), None, 'ar')
+    assert chosen['format_id'] == '251-ar'
+    chosen, menu = server.select_audio_format(dubbed_info(), None, 'en-US')
+    assert chosen['format_id'] == '251-en'
+
+
+def test_audio_lang_unknown_falls_back_to_default():
+    chosen, menu = server.select_audio_format(dubbed_info(), None, 'xx')
+    assert chosen['format_id'] == '18'
+
+
+def test_explicit_format_id_still_wins_over_audio_lang():
+    chosen, menu = server.select_audio_format(dubbed_info(), '251', 'ar')
+    assert chosen['format_id'] == '251'
+
+
+def test_list_audio_languages_original_first():
+    langs = server.list_audio_languages(dubbed_info()['formats'][1:])
+    assert [l['code'] for l in langs] == [None, 'ar', 'en-US']
+    assert langs[1]['format_id'] == '251-ar'
+
+
+def test_collect_and_dedupe_keeps_dubbed_tracks():
+    payload = server.collect_and_dedupe_formats(dubbed_info())
+    ids = [f['format_id'] for f in payload['audio_formats']]
+    assert '251' in ids and '251-ar' in ids and '251-en' in ids
+    assert [l['code'] for l in payload['audio_languages']] == [None, 'ar', 'en-US']

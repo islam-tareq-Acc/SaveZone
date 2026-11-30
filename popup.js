@@ -11,6 +11,7 @@ let displayDuration = 0;
 let displayUsed = 0;
 let usageHistory = {};
 let currentRange = { preset: 'all', start: null, end: null };
+let currentAudioLang = null;
 let lastCopiedShareText = '';
 let isMuted = false;
 let previousVolume = 100;
@@ -311,16 +312,66 @@ function updateTransportUI() {
   if (pauseIcon) pauseIcon.style.display = isPlaying ? 'block' : 'none';
 }
 
+function audioLangDisplayName(code) {
+  if (!code) return 'Original';
+  try {
+    const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+    return dn.of(String(code).replace('_', '-')) || code;
+  } catch (e) {
+    return code;
+  }
+}
+
+function updateAudioLangUI() {
+  const audioLangSelect = document.getElementById('audioLang');
+  if (!audioLangSelect) return;
+  const langs = (currentAudioInfo && currentAudioInfo.audioLanguages) || [];
+  const fingerprint = langs.map(l => l.code || 'original').join('|');
+
+  if (audioLangSelect.dataset.lastFingerprint !== fingerprint) {
+    audioLangSelect.innerHTML = '';
+    if (langs.length > 1) {
+      langs.forEach(l => {
+        const opt = document.createElement('option');
+        opt.value = l.code || '';
+        opt.textContent = audioLangDisplayName(l.code);
+        audioLangSelect.appendChild(opt);
+      });
+      audioLangSelect.disabled = false;
+      audioLangSelect.title = 'Audio language of the current video';
+    } else {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Original only';
+      audioLangSelect.appendChild(opt);
+      audioLangSelect.disabled = true;
+      audioLangSelect.title = 'This video has no dubbed audio tracks';
+    }
+    audioLangSelect.dataset.lastFingerprint = fingerprint;
+  }
+
+  const target = currentAudioLang || '';
+  if (audioLangSelect.value !== target) {
+    audioLangSelect.value = target;
+  }
+}
+
 function updateQualityUI() {
   const qualitySelect = document.getElementById('audioQuality');
   if (!qualitySelect || !currentAudioInfo) return;
 
   if (currentAudioInfo.formats && currentAudioInfo.formats.length > 0) {
-    const formatFingerprint = currentAudioInfo.formats.map(f => f.format_id).join('|');
+    const langs = currentAudioInfo.audioLanguages || [];
+    let shownFormats = currentAudioInfo.formats;
+    if (langs.length > 1) {
+      const filtered = shownFormats.filter(f => (f.language || null) === (currentAudioLang || null));
+      if (filtered.length > 0) shownFormats = filtered;
+    }
+    const formatFingerprint = shownFormats.map(f => f.format_id).join('|') + '@' + (currentAudioLang || '');
 
     if (qualitySelect.dataset.lastFingerprint !== formatFingerprint) {
       qualitySelect.innerHTML = '';
-      currentAudioInfo.formats.forEach(f => {
+      shownFormats.forEach(f => {
         const opt = document.createElement('option');
         opt.value = f.format_id;
 
@@ -486,6 +537,7 @@ function updateUI() {
     if (trackArtist) trackArtist.textContent = currentAudioInfo.artist || '';
 
     updateQualityUI();
+    updateAudioLangUI();
     updateTransportUI();
     updateStatsLabels();
   } else {
@@ -596,13 +648,23 @@ document.addEventListener('DOMContentLoaded', () => {
       if (dBtn) dBtn.style.opacity = '0.5';
     }
 
-    chrome.storage.local.get(['extensionEnabled', 'refResValue', 'userVolume', 'preferredSpeed', 'preferredFormatId', 'overlayStyle', 'rangePreset', 'rangeStart', 'rangeEnd'], (result) => {
+    chrome.storage.local.get(['extensionEnabled', 'refResValue', 'userVolume', 'preferredSpeed', 'preferredFormatId', 'preferredAudioLang', 'overlayStyle', 'rangePreset', 'rangeStart', 'rangeEnd'], (result) => {
       if (result.preferredFormatId) {
         audioQuality.value = result.preferredFormatId;
       }
+      currentAudioLang = result.preferredAudioLang || null;
       if (result.refResValue) {
         refResolution.value = result.refResValue;
       }
+
+      // Keep the Audio Language and Quality selectors in sync when the
+      // language is changed elsewhere (floating player, another tab).
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !changes.preferredAudioLang) return;
+        currentAudioLang = changes.preferredAudioLang.newValue || null;
+        updateAudioLangUI();
+        updateQualityUI();
+      });
 
       if (result.rangePreset) {
         currentRange = {
@@ -641,6 +703,17 @@ document.addEventListener('DOMContentLoaded', () => {
       updateUI();
     });
   });
+
+  // Audio Language (dubbed audio tracks of the current video)
+  const audioLangSelect = document.getElementById('audioLang');
+  if (audioLangSelect) {
+    audioLangSelect.addEventListener('change', () => {
+      currentAudioLang = audioLangSelect.value || null;
+      chrome.storage.local.set({ preferredAudioLang: currentAudioLang });
+      chrome.storage.local.remove('preferredFormatId');
+      sendToActiveTab({ type: 'SET_AUDIO_LANG', lang: currentAudioLang });
+    });
+  }
 
   // Audio Quality
   audioQuality.addEventListener('change', () => {
@@ -1084,7 +1157,8 @@ document.addEventListener('DOMContentLoaded', () => {
         artist: message.artist,
         url: message.audioUrl,
         formats: message.formats || [],
-        currentFormatId: message.currentFormatId || null
+        currentFormatId: message.currentFormatId || null,
+        audioLanguages: message.audioLanguages || []
       };
       isPlaying = true;
       calculateFilteredStats(getRefBitrate());

@@ -363,6 +363,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       bitrate: message.bitrate || 128,
       formats: message.formats || [],
       currentFormatId: message.currentFormatId || null,
+      audioLanguages: message.audioLanguages || [],
       isPlaying: true,
       updatedAt: Date.now()
     };
@@ -444,6 +445,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         isPlaying: session?.isPlaying || false,
         formats: session?.formats || [],
         currentFormatId: session?.currentFormatId || null,
+        audioLanguages: session?.audioLanguages || [],
         bandwidthUsed: totalUsed,
         durationListened: totalDur,
         history
