@@ -1,4 +1,9 @@
 
+# Floating player buttons 1.7.0, 30 November 2026
+
+- The in-page floating mini player (the draggable panel over the YouTube page) now has the same two header buttons as the popup: copy video link + title, and refresh. Copy uses the page's current video and shows a small Copied!/No video pill inside the player; refresh re-syncs the player with the page (loads the current video if the player was stale, redraws state otherwise) with a spinning icon and a Refreshed pill. Neither button starts a drag of the player.
+- Verification: content.js syntax checked with Node; 234 pytest tests pass; in real Chrome (Linux, Xvfb) with a fake YouTube watch page the floating player showed both buttons, copy produced the Copied! pill (clipboard write attempted with textarea fallback), and refresh produced the Refreshed pill without breaking the session. Not tested: Windows, Brave, real YouTube.
+
 # Copy link + refresh 1.6.0, 30 November 2026
 
 - New copy button in the popup header (link icon): copies the current YouTube video's title and canonical link together (title on the first line, URL on the second) for sharing. Title comes from the loaded session, the track row, or the tab title, whichever is available first. Uses the clipboard API with a textarea fallback. Shows an error toast when the active tab is not a YouTube video.

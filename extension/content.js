@@ -2769,6 +2769,32 @@
           background: rgba(255,255,255,0.08);
         }
 
+        .yt-audio-player { position: relative; }
+
+        .ytap-feedback {
+          position: absolute;
+          top: 8px;
+          left: 50%;
+          transform: translateX(-50%);
+          background: var(--ytap-accent);
+          color: #fff;
+          font-size: 10px;
+          font-weight: 600;
+          padding: 3px 10px;
+          border-radius: 999px;
+          z-index: 3;
+          pointer-events: none;
+          white-space: nowrap;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+        }
+
+        @keyframes ytap-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+
+        .ytap-spin svg { animation: ytap-spin 0.7s linear infinite; }
+
         .ytap-download { display: none; } /* Moved to native bar */
 
         .ytap-caption {
@@ -2885,6 +2911,17 @@
             <div class="ytap-track-title">No track loaded</div>
             <div class="ytap-track-artist">Waiting...</div>
           </div>
+          <button class="ytap-hide" id="yt-copy" title="Copy video link + title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+          </button>
+          <button class="ytap-hide" id="yt-refresh" title="Refresh">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
           <button class="ytap-hide" id="yt-hide" title="Hide Player">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -3040,6 +3077,74 @@
           playerContainer.remove();
           playerContainer = null;
         }
+      });
+    }
+
+    // Copy video link + title (same behaviour as the popup button)
+    const copyBtn = document.getElementById('yt-copy');
+    const refreshBtn = document.getElementById('yt-refresh');
+
+    function showPlayerFeedback(text) {
+      if (!playerContainer) return;
+      let pill = playerContainer.querySelector('.ytap-feedback');
+      if (!pill) {
+        pill = document.createElement('span');
+        pill.className = 'ytap-feedback';
+        pill.style.display = 'none';
+        const inner = playerContainer.querySelector('.yt-audio-player') || playerContainer;
+        inner.appendChild(pill);
+      }
+      pill.textContent = text;
+      pill.style.display = 'block';
+      clearTimeout(showPlayerFeedback._t);
+      showPlayerFeedback._t = setTimeout(() => { pill.style.display = 'none'; }, 1600);
+    }
+
+    if (copyBtn) {
+      copyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const videoId = getVideoId();
+        if (!videoId) { showPlayerFeedback('No video'); return; }
+        const url = 'https://www.youtube.com/watch?v=' + videoId;
+        let title = (currentAudioInfo && currentAudioInfo.title) || '';
+        if (!title) title = (document.title || '').replace(/\s*-\s*YouTube\s*$/, '').trim();
+        const text = title ? `${title}\n${url}` : url;
+        const done = () => { window._szLastCopied = text; showPlayerFeedback('Copied!'); };
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); done(); }
+          catch (err) { showPlayerFeedback('Copy failed'); }
+          ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      });
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refreshBtn.classList.add('ytap-spin');
+        setTimeout(() => refreshBtn.classList.remove('ytap-spin'), 800);
+        const videoId = getVideoId();
+        if (!videoId) { showPlayerFeedback('No video'); return; }
+        if (videoId !== currentVideoId && videoId !== loadingVideoId) {
+          // Player is stale relative to the page: pick up the current video.
+          doHandleNewVideo();
+        } else if (currentAudioInfo) {
+          // Same video already loaded: redraw the player state only.
+          updatePlayerUI(currentAudioInfo);
+          syncPlaybackSpeedControls();
+        }
+        showPlayerFeedback('Refreshed');
       });
     }
 
