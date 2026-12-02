@@ -1,3 +1,16 @@
+# Footer credits fix 1.9.5, 2 December 2026
+
+- Fixed the popup footer showing only "Enhanced by" with no name and no links (user screenshot, Telegram 50670898): the footer container carried data-i18n="enhanced_by", and the i18n apply step sets textContent, which wiped the LinkedIn/GitHub/author links and the engine-version label on every open (both languages, 1.9.3-1.9.4). The labels are now spans with data-i18n, so translation touches the label text only and the links always render. No string changes.
+- Verification: 252 pytest tests pass; node checks pass; footer rendered headlessly from the real built source in EN and AR showing the name, both links, and the author line. NOT tested: the real extension popup in a browser (sandbox Chrome refuses --load-extension) and real Windows/Brave.
+
+# Advanced download for external links + Islam's license 1.9.4, 2 December 2026
+
+- The link card (any yt-dlp-supported external link, not only YouTube) now has the same Advanced tab as YouTube videos: the full per-format table (ID, quality, FPS, codec, size, container), audio-merge dropdown for video-only formats, and sortable columns. Downloads from that table go through /link/start with the link URL (merged ids like "id+bestaudio" supported), exactly like YouTube advanced mode. (user request, Telegram 50551381)
+- The popup footer credit now also links Islam's GitHub (https://github.com/islam-tarek-Acc) next to his LinkedIn.
+- LICENSE: added a "SaveZone Enhanced License" header covering Islam Tareq's modifications and new code (all rights reserved, his copyright, his links). The original MIT license text of the upstream project (Abdelrahman Zaki) is preserved verbatim below it, as MIT requires.
+- Implementation: popup.js link mode no longer hides the Advanced tab, feeds the link's full format data (video_formats_all/audio_formats_all, already returned by /link/formats) to the advanced table, and the table's download button sends DOWNLOAD_LINK with the page URL in link mode. No server change was needed: /link/formats already returns the full format list and /link/start already accepts merged format ids.
+- Verification: full pytest suite + node checks pass; the popup was rendered headlessly from the real source showing the Advanced tab visible in link mode in both English and Arabic. NOT tested: the real extension popup in a browser (sandbox Chrome refuses --load-extension) and real Windows/Brave.
+
 # Arabic UI language 1.9.3, 2 December 2026
 
 - The extension popup now speaks Arabic: a language toggle (ع/EN) in the header switches every static string in the popup (link card, download panel, settings, history/stats, setup guide, dialogs) plus the link card's dynamic messages (errors, the outdated-engine warning, panel titles). In Arabic the whole popup flips to RTL (dir="rtl" on the document, right-aligned text, URL/date inputs stay LTR). The choice is saved (chrome.storage.local "sz_ui_lang") and reapplied on every open. English is the default and the fallback for any untranslated string.
@@ -204,7 +217,7 @@ Re-run setup after a dependency change. Do not overwrite an existing user's runt
 - Engine runs in the background with no window: hidden_launcher.vbs starts pythonw.exe (START_SaveZone.cmd, FIRST_RUN_Brave.cmd, optional sign-in shortcut).
 - The extension starts the engine itself when it is offline, through a native messaging host (native_host.py/.bat, registered per-user in HKCU for Brave, Chrome and Edge by FIRST_RUN_Brave.cmd (RegisterHost) and START_SaveZone.cmd). The extension ID is fixed by the manifest key.
 - STOP_SaveZone.cmd stops the engine until the extension needs it again. DISABLE_StartAtLogin.cmd removes sign-in start and the host registration.
-- Credit: popup footer shows "Enhanced by Islam Tarek" with the upstream author kept as "Based on SaveZone by Abdelrahman Zaki (MIT)". LICENSE is unchanged; NOTICE.txt added.
+- Credit: popup footer shows "Enhanced by Islam Tareq" with the upstream author kept as "Based on SaveZone by Abdelrahman Zaki (MIT)". LICENSE is unchanged; NOTICE.txt added.
 - Not verified on real Windows/Brave: pythonw hidden start, the registry registration, Brave honoring the native host, and a possible brief console flash from native_host.bat.
 - Sign-in start is optional only (ENABLE_StartAtLogin.cmd). DISABLE_AutoStart_Completely.cmd stops the engine and removes both sign-in start and the browser host.
 - The extension ID is now fixed by a manifest key (it differs from an older unpacked install): remove the old copy in brave://extensions and Load unpacked the new extension folder.
