@@ -116,6 +116,15 @@
       <button class="close-guide-btn" id="closeGuideBtn">Got it</button>
     </div>
 
+    <!-- Any-link downloader: paste any link yt-dlp supports -->
+    <div class="link-card" id="linkCard">
+      <div class="link-card-title">Download from a link</div>
+      <div class="link-card-row">
+        <input type="text" id="linkInput" class="link-input" placeholder="Paste a video or audio link (not only YouTube)" spellcheck="false" dir="ltr">
+        <button id="linkFetchBtn" class="link-fetch-btn" title="Fetch formats for this link">Fetch</button>
+      </div>
+    </div>
+
     <!-- Download Panel (hidden by default) -->
     <div class="download-panel" id="downloadPanel" style="display: none;">
       <div class="download-panel-header">
@@ -613,6 +622,7 @@
     <div class="footer-credits">
       Enhanced by <a href="https://www.linkedin.com/in/islam-tareq-acc" target="_blank" rel="noopener">Islam Tarek</a><br>
       Based on SaveZone by <a href="https://linkedin.com/in/abdelrhmanuzaki" target="_blank" rel="noopener">Abdelrahman Zaki</a> (MIT)
+      <div id="engineVersionLabel" style="font-size:8px; color:var(--text-muted); margin-top:2px;"></div>
     </div>
   </div>
   <script src="download_names.js"></script>
