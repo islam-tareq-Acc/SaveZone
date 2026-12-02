@@ -556,6 +556,19 @@ function setQuickPlaybackSpeedUI(speed) {
 // ── DOM Ready ────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Show the running engine's version in the footer (helps support:
+  // "which engine are you on?").
+  apiFetch('/ping')
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => {
+      const el = document.getElementById('engineVersionLabel');
+      if (el && data && data.version) {
+        el.textContent = `Engine ${data.version}`
+          + (data.ytdlp_version ? ` · yt-dlp ${data.ytdlp_version}` : '');
+      }
+    })
+    .catch(() => { });
+
   // ── Theme Toggle ─────────────────────────────────────────────────────────
   const themeToggleBtn = document.getElementById('themeToggleBtn');
   const themeIconMoon = document.getElementById('themeIconMoon');
@@ -1487,6 +1500,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (closeDownloadBtn && downloadPanel) {
     closeDownloadBtn.addEventListener('click', () => {
+      linkModeUrl = null;
+      dlTabAdvanced && (dlTabAdvanced.style.display = '');
+      const panelTitle = document.querySelector('.download-panel-title');
+      if (panelTitle) panelTitle.textContent = 'Download Media';
       downloadPanel.style.display = 'none';
       // Keep polling: live download/batch cards outside the panel stay fresh.
       document.body.classList.remove('expanded');
@@ -1504,6 +1521,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const dlAdvancedContent = document.getElementById('dlAdvancedContent');
 
   let dlCurrentTab = 'basic';
+
+  // Any-link mode: when set, the download panel shows formats for this
+  // pasted URL instead of the current YouTube tab, and download clicks go
+  // to /link/start instead of /start_download.
+  let linkModeUrl = null;
 
   if (dlTabBasic) {
     dlTabBasic.addEventListener('click', () => {
@@ -1556,7 +1578,111 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ---- Any-link downloader ----
+  const linkInput = document.getElementById('linkInput');
+  const linkFetchBtn = document.getElementById('linkFetchBtn');
+
+  async function fetchAndRenderLinkFormats(url) {
+    linkModeUrl = url;
+    downloadError && (downloadError.style.display = 'none');
+    downloadLoading && (downloadLoading.style.display = 'flex');
+    dlBasicVideoFormats && (dlBasicVideoFormats.innerHTML = '');
+    dlBasicAudioFormats && (dlBasicAudioFormats.innerHTML = '');
+
+    // Link mode is Basic-tab only: no per-codec table, no playlist hero.
+    dlTabAdvanced && (dlTabAdvanced.style.display = 'none');
+    dlCurrentTab = 'basic';
+    dlTabBasic?.classList.add('active');
+    dlTabAdvanced?.classList.remove('active');
+    dlBasicContent && (dlBasicContent.style.display = 'block');
+    dlAdvancedContent && (dlAdvancedContent.style.display = 'none');
+    document.body.classList.remove('expanded');
+    const plHero = document.getElementById('playlistHero');
+    plHero && (plHero.style.display = 'none');
+    const plDlBtn = document.getElementById('playlistDownloadBtn');
+    plDlBtn && (plDlBtn.style.display = 'none');
+    const panelTitle = document.querySelector('.download-panel-title');
+    if (panelTitle) panelTitle.textContent = 'Download from link';
+
+    try {
+      const res = await apiFetch(`/link/formats?url=${encodeURIComponent(url)}`);
+      if (!res.ok) {
+        let detail = 'This link is not supported.';
+        try {
+          const err = await res.json();
+          if (err && err.detail) detail = String(err.detail).slice(0, 300);
+        } catch (e) { }
+        if (res.status === 404 && /^Not Found/i.test(detail)) {
+          // The running engine predates link downloads (old process still up).
+          // Point him at the fix instead of showing FastAPI's bare "Not Found".
+          let engineInfo = '';
+          try {
+            const ping = await apiFetch('/ping');
+            if (ping && ping.ok) {
+              const p = await ping.json();
+              if (p && p.version) engineInfo = ` (running: ${p.version})`;
+            }
+          } catch (e) { }
+          throw new Error(
+            `Your SaveZone engine is outdated${engineInfo}. Stop it (STOP_SaveZone.cmd), `
+            + 'then start it again from the new SaveZone folder and retry.'
+          );
+        }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      downloadLoading && (downloadLoading.style.display = 'none');
+
+      const linkTitle = data.title || 'Media';
+      const videoBasic = data.video_formats_all || data.video_formats_basic || [];
+      const audioBasic = (data.audio_formats_all || data.audio_formats_basic || []).filter(f => f.ext !== 'webm');
+
+      if (videoBasic.length) {
+        renderFormatGroup('Video', videoBasic, data.video_formats_all || [], url, false, linkTitle, audioBasic, dlBasicVideoFormats);
+      }
+      if (audioBasic.length) {
+        renderFormatGroup('Audio Only', audioBasic, data.audio_formats_all || [], url, true, linkTitle, [], dlBasicAudioFormats);
+      }
+
+      if (!videoBasic.length && !audioBasic.length) {
+        downloadError.textContent = 'No downloadable formats found for this link.';
+        downloadError.style.display = 'block';
+      }
+    } catch (err) {
+      downloadLoading && (downloadLoading.style.display = 'none');
+      downloadError.textContent = err.message || 'Could not read this link.';
+      downloadError.style.display = 'block';
+    }
+  }
+
+  function startLinkFetch() {
+    const url = (linkInput?.value || '').trim();
+    if (!url) {
+      showToast('Paste a link first.', 'error', 2500);
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      showToast('Only http(s) links are supported.', 'error', 3000);
+      return;
+    }
+    if (settingsPanel) settingsPanel.style.display = 'none';
+    if (statsPanel) statsPanel.style.display = 'none';
+    if (downloadPanel) downloadPanel.style.display = 'block';
+    fetchAndRenderLinkFormats(url);
+  }
+
+  linkFetchBtn?.addEventListener('click', startLinkFetch);
+  linkInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') startLinkFetch();
+  });
+
   async function fetchAndRenderFormats() {
+    linkModeUrl = null;
+    dlTabAdvanced && (dlTabAdvanced.style.display = '');
+    const plDlBtn = document.getElementById('playlistDownloadBtn');
+    plDlBtn && (plDlBtn.style.display = '');
+    const panelTitle = document.querySelector('.download-panel-title');
+    if (panelTitle) panelTitle.textContent = 'Download Media';
     const dlBasicVideoFormats = document.getElementById('dlBasicVideoFormats');
     const dlBasicAudioFormats = document.getElementById('dlBasicAudioFormats');
     if (dlBasicVideoFormats) dlBasicVideoFormats.innerHTML = '';
@@ -1832,7 +1958,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Proceed with download
-        chrome.runtime.sendMessage({
+        chrome.runtime.sendMessage(linkModeUrl ? {
+          type: 'DOWNLOAD_LINK',
+          url: linkModeUrl,
+          formatId: finalFormatId,
+          title: `${f.quality_label || 'format'}.${f.ext}`,
+          filename: filename,
+          filesize: currentSize || f.filesize
+        } : {
           type: 'DOWNLOAD_VIDEO',
           videoId: videoId,
           formatId: finalFormatId,
