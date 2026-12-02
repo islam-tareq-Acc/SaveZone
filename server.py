@@ -379,7 +379,7 @@ async def ping():
     ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.9.2-windows", "ytdlp_version": ytdlp_ver}
+            "version": "1.9.3-windows", "ytdlp_version": ytdlp_ver}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
