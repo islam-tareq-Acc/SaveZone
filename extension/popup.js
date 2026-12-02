@@ -36,7 +36,7 @@ function autoStartEngine() {
   if (statusEl && statusText) {
     statusEl.style.display = 'flex';
     statusEl.className = 'header-status disconnected';
-    statusText.textContent = 'Starting engine...';
+    statusText.textContent = (typeof szT === 'function' ? szT('starting_engine') : 'Starting engine...');
   }
   engineAutoStart = new Promise((resolve) => {
     try {
@@ -98,7 +98,7 @@ function setEngineConnectivity(isOnline, options = {}) {
   if (statusEl && statusText) {
     statusEl.style.display = 'flex';
     statusEl.className = 'header-status disconnected';
-    statusText.textContent = 'Engine offline';
+    statusText.textContent = (typeof szT === 'function' ? szT('engine_offline') : 'Engine offline');
   }
 
   if (manualAlert) manualAlert.style.display = 'none';
@@ -556,6 +556,22 @@ function setQuickPlaybackSpeedUI(speed) {
 // ── DOM Ready ────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
+  // UI language (English/Arabic): apply the saved choice, wire the header toggle.
+  const langBtn = document.getElementById('langToggleBtn');
+  const langLabel = document.getElementById('langToggleLabel');
+  const setLangLabel = (l) => { if (langLabel) langLabel.textContent = l === 'ar' ? 'EN' : 'ع'; };
+  chrome.storage.local.get('sz_ui_lang', (res) => {
+    const lang = res && res.sz_ui_lang === 'ar' ? 'ar' : 'en';
+    if (typeof szApplyLang === 'function') szApplyLang(lang);
+    setLangLabel(lang);
+  });
+  langBtn?.addEventListener('click', () => {
+    const next = (window.SZ_LANG === 'ar') ? 'en' : 'ar';
+    chrome.storage.local.set({ sz_ui_lang: next });
+    if (typeof szApplyLang === 'function') szApplyLang(next);
+    setLangLabel(next);
+  });
+
   // Show the running engine's version in the footer (helps support:
   // "which engine are you on?").
   apiFetch('/ping')
@@ -1503,7 +1519,7 @@ document.addEventListener('DOMContentLoaded', () => {
       linkModeUrl = null;
       dlTabAdvanced && (dlTabAdvanced.style.display = '');
       const panelTitle = document.querySelector('.download-panel-title');
-      if (panelTitle) panelTitle.textContent = 'Download Media';
+      if (panelTitle) panelTitle.textContent = szT('download_media');
       downloadPanel.style.display = 'none';
       // Keep polling: live download/batch cards outside the panel stay fresh.
       document.body.classList.remove('expanded');
@@ -1602,12 +1618,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const plDlBtn = document.getElementById('playlistDownloadBtn');
     plDlBtn && (plDlBtn.style.display = 'none');
     const panelTitle = document.querySelector('.download-panel-title');
-    if (panelTitle) panelTitle.textContent = 'Download from link';
+    if (panelTitle) panelTitle.textContent = szT('download_from_link');
 
     try {
       const res = await apiFetch(`/link/formats?url=${encodeURIComponent(url)}`);
       if (!res.ok) {
-        let detail = 'This link is not supported.';
+        let detail = szT('err_link_unsupported');
         try {
           const err = await res.json();
           if (err && err.detail) detail = String(err.detail).slice(0, 300);
@@ -1620,12 +1636,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const ping = await apiFetch('/ping');
             if (ping && ping.ok) {
               const p = await ping.json();
-              if (p && p.version) engineInfo = ` (running: ${p.version})`;
+              if (p && p.version) engineInfo = ` (${szT('running')}: ${p.version})`;
             }
           } catch (e) { }
           throw new Error(
-            `Your SaveZone engine is outdated${engineInfo}. Stop it (STOP_SaveZone.cmd), `
-            + 'then start it again from the new SaveZone folder and retry.'
+            szT('err_engine_outdated_1') + engineInfo + szT('err_engine_outdated_2')
           );
         }
         throw new Error(detail);
@@ -1645,12 +1660,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (!videoBasic.length && !audioBasic.length) {
-        downloadError.textContent = 'No downloadable formats found for this link.';
+        downloadError.textContent = szT('err_no_formats');
         downloadError.style.display = 'block';
       }
     } catch (err) {
       downloadLoading && (downloadLoading.style.display = 'none');
-      downloadError.textContent = err.message || 'Could not read this link.';
+      downloadError.textContent = err.message || szT('err_read_link');
       downloadError.style.display = 'block';
     }
   }
@@ -1658,11 +1673,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function startLinkFetch() {
     const url = (linkInput?.value || '').trim();
     if (!url) {
-      showToast('Paste a link first.', 'error', 2500);
+      showToast(szT('err_paste_first'), 'error', 2500);
       return;
     }
     if (!/^https?:\/\//i.test(url)) {
-      showToast('Only http(s) links are supported.', 'error', 3000);
+      showToast(szT('err_http_only'), 'error', 3000);
       return;
     }
     if (settingsPanel) settingsPanel.style.display = 'none';
@@ -1682,7 +1697,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const plDlBtn = document.getElementById('playlistDownloadBtn');
     plDlBtn && (plDlBtn.style.display = '');
     const panelTitle = document.querySelector('.download-panel-title');
-    if (panelTitle) panelTitle.textContent = 'Download Media';
+    if (panelTitle) panelTitle.textContent = szT('download_media');
     const dlBasicVideoFormats = document.getElementById('dlBasicVideoFormats');
     const dlBasicAudioFormats = document.getElementById('dlBasicAudioFormats');
     if (dlBasicVideoFormats) dlBasicVideoFormats.innerHTML = '';
