@@ -2059,3 +2059,25 @@ body.expanded {
   opacity: 0.6;
   cursor: default;
 }
+
+/* ── RTL (Arabic) layout ─────────────────────────────── */
+[dir="rtl"] body {
+  text-align: right;
+}
+[dir="rtl"] .link-input,
+[dir="rtl"] #savePathInput,
+[dir="rtl"] input[type="date"] {
+  direction: ltr;
+  text-align: left;
+}
+[dir="rtl"] .status-text,
+[dir="rtl"] .setting-label,
+[dir="rtl"] .section-title,
+[dir="rtl"] .link-card-title,
+[dir="rtl"] .download-panel-title {
+  text-align: right;
+}
+[dir="rtl"] .toast-container {
+  left: auto;
+  right: 12px;
+}
