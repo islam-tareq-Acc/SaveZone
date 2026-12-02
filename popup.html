@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" dir="ltr">
 
 <head>
   <meta charset="utf-8">
@@ -12,8 +12,8 @@
     <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px; max-width:280px; width:100%;">
       <div id="confirmMessage" style="font-size:11px; color:var(--text-primary); line-height:1.5; white-space:pre-line; margin-bottom:12px;"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end;">
-        <button id="confirmCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;">Cancel</button>
-        <button id="confirmOkBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;">Confirm</button>
+        <button id="confirmCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;" data-i18n="cancel">Cancel</button>
+        <button id="confirmOkBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:5px 10px; font-size:10px; cursor:pointer;" data-i18n="confirm">Confirm</button>
       </div>
     </div>
   </div>
@@ -27,25 +27,25 @@
         <span class="brand-name">SaveZone</span>
         <div class="header-status disconnected" id="headerStatus" style="display: none;">
           <div class="status-dot idle"></div>
-          <span class="status-text">Engine offline</span>
+          <span class="status-text" data-i18n="engine_offline">Engine offline</span>
         </div>
       </div>
       <div class="header-actions">
-        <button class="setup-icon-btn" id="copyLinkBtn" title="Copy video link + title">
+        <button class="setup-icon-btn" id="copyLinkBtn" data-i18n-title="title_copy_link" title="Copy video link + title">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
           </svg>
         </button>
-        <button class="setup-icon-btn" id="refreshPopupBtn" title="Refresh">
+        <button class="setup-icon-btn" id="refreshPopupBtn" data-i18n-title="title_refresh" title="Refresh">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <polyline points="23 4 23 10 17 10" />
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
           </svg>
         </button>
-        <button class="setup-icon-btn" id="setupGuideBtn" title="How to Setup" style="display: none;">
+        <button class="setup-icon-btn" id="setupGuideBtn" data-i18n-title="title_setup" title="How to Setup" style="display: none;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10" />
@@ -53,7 +53,10 @@
             <line x1="12" y1="17" x2="12.01" y2="17" />
           </svg>
         </button>
-        <button class="setup-icon-btn" id="themeToggleBtn" title="Toggle light/dark mode">
+        <button class="setup-icon-btn" id="langToggleBtn" data-i18n-title="title_lang" title="Switch language / تغيير اللغة">
+          <span id="langToggleLabel" style="font-size:10px; font-weight:600;">ع</span>
+        </button>
+        <button class="setup-icon-btn" id="themeToggleBtn" data-i18n-title="title_theme" title="Toggle light/dark mode">
           <svg id="themeIconMoon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
@@ -87,7 +90,7 @@
         <line x1="12" y1="8" x2="12" y2="12" />
         <line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
-      <span>Feature restricted to YouTube video pages.</span>
+      <span data-i18n="restricted">Feature restricted to YouTube video pages.</span>
     </div>
 
     <!-- Manual Alert -->
@@ -98,37 +101,37 @@
         <line x1="12" y1="16" x2="12" y2="12" />
         <line x1="12" y1="8" x2="12.01" y2="8" />
       </svg>
-      <span>Temporary Session</span>
+      <span data-i18n="temp_session">Temporary Session</span>
     </div>
 
     <!-- Setup Guide -->
     <div class="setup-guide" id="setupGuide" style="display: none;">
-      <h3>Local engine setup</h3>
-      <p>The audio engine runs on your computer, not in the browser alone.</p>
+      <h3 data-i18n="setup_title">Local engine setup</h3>
+      <p data-i18n="setup_intro">The audio engine runs on your computer, not in the browser alone.</p>
       <div class="guide-steps">
-        <div class="step">Windows: open the parent SaveZone folder</div>
-        <div class="step-detail">Run <b>SETUP_Windows.cmd</b> once, then <b>START_SaveZone.cmd</b>.</div>
-        <div class="step">Keep the engine window open while using SaveZone.</div>
-        <div class="step-detail">Stop it with <b>STOP_SaveZone.cmd</b>. For help, open <b>START_HERE_AR.html</b>.</div>
-        <div class="step">Optional: <b>ENABLE_StartAtLogin.cmd</b> starts it minimized at sign-in.</div>
-        <div class="step-detail">Linux/macOS: use the shell scripts in the parent project folder.</div>
+        <div class="step" data-i18n="setup_windows">Windows: open the parent SaveZone folder</div>
+        <div class="step-detail" data-i18n-html="setup_run_html">Run <b>SETUP_Windows.cmd</b> once, then <b>START_SaveZone.cmd</b>.</div>
+        <div class="step" data-i18n="setup_keep_open">Keep the engine window open while using SaveZone.</div>
+        <div class="step-detail" data-i18n-html="setup_stop_html">Stop it with <b>STOP_SaveZone.cmd</b>. For help, open <b>START_HERE_AR.html</b>.</div>
+        <div class="step" data-i18n-html="setup_optional_html">Optional: <b>ENABLE_StartAtLogin.cmd</b> starts it minimized at sign-in.</div>
+        <div class="step-detail" data-i18n="setup_linux">Linux/macOS: use the shell scripts in the parent project folder.</div>
       </div>
-      <button class="close-guide-btn" id="closeGuideBtn">Got it</button>
+      <button class="close-guide-btn" id="closeGuideBtn" data-i18n="got_it">Got it</button>
     </div>
 
     <!-- Any-link downloader: paste any link yt-dlp supports -->
     <div class="link-card" id="linkCard">
-      <div class="link-card-title">Download from a link</div>
+      <div class="link-card-title" data-i18n="link_card_title">Download from a link</div>
       <div class="link-card-row">
-        <input type="text" id="linkInput" class="link-input" placeholder="Paste a video or audio link (not only YouTube)" spellcheck="false" dir="ltr">
-        <button id="linkFetchBtn" class="link-fetch-btn" title="Fetch formats for this link">Fetch</button>
+        <input type="text" id="linkInput" class="link-input" data-i18n-ph="link_input_ph" placeholder="Paste a video or audio link (not only YouTube)" spellcheck="false" dir="ltr">
+        <button id="linkFetchBtn" class="link-fetch-btn" title="Fetch formats for this link" data-i18n="fetch_btn">Fetch</button>
       </div>
     </div>
 
     <!-- Download Panel (hidden by default) -->
     <div class="download-panel" id="downloadPanel" style="display: none;">
       <div class="download-panel-header">
-        <span class="download-panel-title">Download Media</span>
+        <span class="download-panel-title" data-i18n="download_media">Download Media</span>
         <button class="icon-btn" id="closeDownloadBtn" title="Close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -139,12 +142,12 @@
       </div>
       <div class="download-content" id="downloadContent">
         <div class="download-tabs">
-          <button class="dl-tab active" id="dlTabBasic">Basic</button>
-          <button class="dl-tab" id="dlTabAdvanced">Advanced</button>
+          <button class="dl-tab active" id="dlTabBasic" data-i18n="tab_basic">Basic</button>
+          <button class="dl-tab" id="dlTabAdvanced" data-i18n="tab_advanced">Advanced</button>
         </div>
         <div class="download-loading" id="downloadLoading" style="display: none;">
           <div class="spinner"></div>
-          <span>Fetching formats...</span>
+          <span data-i18n="fetching_formats">Fetching formats...</span>
         </div>
         <div class="download-error" id="downloadError" style="display: none;"></div>
         <div id="dlBasicContent">
@@ -152,21 +155,21 @@
             <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
               <div style="flex:1; text-align:center;">
                 <div style="font-size:24px; margin-bottom:6px;">🎼</div>
-                <div id="playlistHeroTitle" dir="auto" style="font-size:11px; font-weight:600; color:var(--text-primary); margin-bottom:3px;">Playlist</div>
-                <div id="playlistHeroCount" style="font-size:9px; color:var(--text-muted);">Resolving…</div>
+                <div id="playlistHeroTitle" dir="auto" style="font-size:11px; font-weight:600; color:var(--text-primary); margin-bottom:3px;" data-i18n="playlist">Playlist</div>
+                <div id="playlistHeroCount" style="font-size:9px; color:var(--text-muted);" data-i18n="resolving">Resolving…</div>
               </div>
               <button id="plRefreshBtn" title="Re-resolve playlist" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-secondary); border-radius:var(--radius-sm); padding:4px 7px; font-size:11px; cursor:pointer; flex-shrink:0;">↻</button>
             </div>
             <div style="display:flex; gap:4px; margin:10px 0 8px;">
-              <button id="plKindAudio" class="pl-kind-btn active">🎵 Audio</button>
-              <button id="plKindVideo" class="pl-kind-btn">🎬 Video</button>
+              <button id="plKindAudio" class="pl-kind-btn active" data-i18n="audio">🎵 Audio</button>
+              <button id="plKindVideo" class="pl-kind-btn" data-i18n="video">🎬 Video</button>
             </div>
             <div id="plQualityList" style="display:flex; flex-direction:column; gap:4px; max-height:220px; overflow-y:auto;"></div>
-            <button id="plBackBtn" style="display:none; width:100%; background:none; border:none; color:var(--text-muted); font-size:9px; cursor:pointer; margin-top:8px;">← Back to formats</button>
+            <button id="plBackBtn" style="display:none; width:100%; background:none; border:none; color:var(--text-muted); font-size:9px; cursor:pointer; margin-top:8px;" data-i18n="back_to_formats">← Back to formats</button>
           </div>
-          <button id="playlistDownloadBtn" style="display:none; width:100%; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:6px 8px; font-size:10px; cursor:pointer; margin-bottom:6px;">🎼 Download full playlist — pick quality</button>
+          <button id="playlistDownloadBtn" style="display:none; width:100%; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:6px 8px; font-size:10px; cursor:pointer; margin-bottom:6px;" data-i18n="dl_full_playlist">🎼 Download full playlist — pick quality</button>
           <div class="dl-basic-subtabs" id="dlBasicSubtabs">
-            <button class="dl-basic-subtab active" id="dlBasicTabVideo">📹 Video</button>
+            <button class="dl-basic-subtab active" id="dlBasicTabVideo" data-i18n="video_plain">📹 Video</button>
             <button class="dl-basic-subtab" id="dlBasicTabAudio">🎵 Audio</button>
           </div>
           <div id="dlBasicVideoFormats" class="download-formats"></div>
@@ -272,7 +275,7 @@
     <!-- Extension Settings Panel (hidden by default) -->
     <div class="settings-panel" id="settingsPanel" style="display: none;">
       <div class="settings-panel-header">
-        <span class="settings-panel-title">Settings</span>
+        <span class="settings-panel-title" data-i18n="settings">Settings</span>
         <button class="icon-btn" id="closeSettingsBtn" title="Close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -284,9 +287,8 @@
       <div class="setting-row"
         style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle);">
         <div style="flex: 1;">
-          <span class="setting-label" style="font-weight: 600; color: var(--accent-primary);">Global Extension
-            Enable</span>
-          <div style="font-size: 9px; color: var(--text-muted); margin-top: 2px;">Default state for newly opened tabs
+          <span class="setting-label" style="font-weight: 600; color: var(--accent-primary);" data-i18n="global_enable">Global Extension Enable</span>
+          <div style="font-size: 9px; color: var(--text-muted); margin-top: 2px;" data-i18n="global_enable_hint">Default state for newly opened tabs
           </div>
         </div>
         <label class="toggle setting-toggle" id="globalToggle">
@@ -295,10 +297,10 @@
         </label>
       </div>
       <div class="setting-row">
-        <span class="setting-label">Save Location</span>
+        <span class="setting-label" data-i18n="save_location">Save Location</span>
         <span style="display:flex; gap:4px; align-items:center; max-width:190px;">
           <button id="changeSavePathBtn" title="Choose the download folder"
-            style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 8px; font-size:9px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📁 Browse… <span id="savePathDisplay" style="opacity:.7">Default</span></button>
+            style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 8px; font-size:9px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-i18n="browse">📁 Browse… <span id="savePathDisplay" style="opacity:.7" data-i18n="default">Default</span></button>
           <button id="typeSavePathBtn" title="Type the folder path instead"
             style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 6px; font-size:9px; cursor:pointer;">✎</button>
         </span>
@@ -308,42 +310,42 @@
           style="width:100%; box-sizing:border-box; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 8px; font-size:10px; font-family:monospace;">
         <div style="display:flex; gap:6px; justify-content:flex-end;">
           <button id="savePathCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
-          <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Save</button>
+          <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;" data-i18n="save">Save</button>
         </div>
       </div>
       <div class="setting-row">
-        <span class="setting-label" title="Saves .srt subtitle files next to downloaded videos and audio">Save subtitles</span>
+        <span class="setting-label" title="Saves .srt subtitle files next to downloaded videos and audio" data-i18n="save_subtitles">Save subtitles</span>
         <label class="toggle setting-toggle" id="subsToggle">
           <input type="checkbox">
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
         </label>
       </div>
       <div class="setting-row">
-        <span class="setting-label" title="Language codes in priority order. Also used for captions in the mini player.">Subtitle languages</span>
+        <span class="setting-label" title="Language codes in priority order. Also used for captions in the mini player." data-i18n="subtitle_languages">Subtitle languages</span>
         <input type="text" id="subsLangsInput" spellcheck="false" value="ar,en" maxlength="40"
           style="width:90px; box-sizing:border-box; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 6px; font-size:10px; font-family:monospace;">
       </div>
       <div class="setting-row">
-        <span class="setting-label" title="Dubbed audio tracks available on the current video">Audio Language</span>
+        <span class="setting-label" title="Dubbed audio tracks available on the current video" data-i18n="audio_language">Audio Language</span>
         <div class="quality-selector">
           <select id="audioLang" title="Audio language of the current video">
-            <option value="" selected>Original</option>
+            <option value="" selected data-i18n="original">Original</option>
           </select>
         </div>
       </div>
       <div class="setting-row">
-        <span class="setting-label">Default Quality</span>
+        <span class="setting-label" data-i18n="default_quality">Default Quality</span>
         <div class="quality-selector">
           <select id="audioQuality" title="Audio Quality">
-            <option value="bestaudio" selected>Best</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
+            <option value="bestaudio" selected data-i18n="q_best">Best</option>
+            <option value="high" data-i18n="q_high">High</option>
+            <option value="medium" data-i18n="q_medium">Medium</option>
+            <option value="low" data-i18n="q_low">Low</option>
           </select>
         </div>
       </div>
       <div class="setting-row">
-        <span class="setting-label">Default Speed</span>
+        <span class="setting-label" data-i18n="default_speed">Default Speed</span>
         <div class="speed-selector">
           <select id="playbackSpeed" title="Playback Speed">
             <option value="0.25">0.25x</option>
@@ -359,76 +361,75 @@
       </div>
       <div class="setting-divider"></div>
       <div class="setting-row">
-        <span class="setting-label">Auto Play</span>
+        <span class="setting-label" data-i18n="auto_play">Auto Play</span>
         <label class="toggle setting-toggle" id="autoplayToggle">
           <input type="checkbox" checked>
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
         </label>
       </div>
       <div class="setting-row">
-        <span class="setting-label">Miniplayer Opacity</span>
+        <span class="setting-label" data-i18n="miniplayer_opacity">Miniplayer Opacity</span>
         <input type="range" id="opacitySlider" min="0.1" max="1" step="0.1" value="1"
           style="width:80px; accent-color:var(--accent-primary);">
       </div>
       <div class="setting-row">
-        <span class="setting-label">Overlay Style</span>
+        <span class="setting-label" data-i18n="overlay_style">Overlay Style</span>
         <div class="overlay-selector">
           <select id="overlayStyle" title="Overlay Style">
-            <option value="thumbnail">Thumbnail</option>
-            <option value="minimal">Minimal</option>
-            <option value="waveform">Waveform</option>
-            <option value="gradient">Gradient</option>
+            <option value="thumbnail" data-i18n="ov_thumbnail">Thumbnail</option>
+            <option value="minimal" data-i18n="ov_minimal">Minimal</option>
+            <option value="waveform" data-i18n="ov_waveform">Waveform</option>
+            <option value="gradient" data-i18n="ov_gradient">Gradient</option>
           </select>
         </div>
       </div>
       <div class="setting-row">
-        <span class="setting-label">RTL Title</span>
+        <span class="setting-label" data-i18n="rtl_title">RTL Title</span>
         <label class="toggle setting-toggle" id="rtlToggle">
           <input type="checkbox" checked>
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
         </label>
       </div>
       <div class="focus-section">
-        <div class="focus-label">Focus Mode</div>
-        <p class="focus-description">Hide distracting YouTube elements for a cleaner listening experience.</p>
+        <div class="focus-label" data-i18n="focus_mode">Focus Mode</div>
+        <p class="focus-description" data-i18n="focus_hint">Hide distracting YouTube elements for a cleaner listening experience.</p>
         <div class="setting-row">
-          <span class="setting-label">Comments</span>
+          <span class="setting-label" data-i18n="comments">Comments</span>
           <label class="toggle setting-toggle" id="focusComments">
             <input type="checkbox">
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </label>
         </div>
         <div class="setting-row">
-          <span class="setting-label">Sidebar</span>
+          <span class="setting-label" data-i18n="sidebar">Sidebar</span>
           <label class="toggle setting-toggle" id="focusSidebar">
             <input type="checkbox">
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </label>
         </div>
         <div class="setting-row">
-          <span class="setting-label">End Screen</span>
+          <span class="setting-label" data-i18n="end_screen">End Screen</span>
           <label class="toggle setting-toggle" id="focusEndScreen">
             <input type="checkbox" checked>
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </label>
         </div>
         <div class="setting-row">
-          <span class="setting-label">Shorts</span>
+          <span class="setting-label" data-i18n="shorts">Shorts</span>
           <label class="toggle setting-toggle" id="focusShorts">
             <input type="checkbox">
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </label>
         </div>
-        <button class="reset-btn" id="clearAllSettingsBtn"
-          style="margin-top: 12px; background: rgba(220,38,38,0.1); color: #F87171; border-color: rgba(220,38,38,0.2);">Reset
-          to Default</button>
+        <button class="reset-btn" id="clearAllSettingsBtn" data-i18n="reset_default"
+          style="margin-top: 12px; background: rgba(220,38,38,0.1); color: #F87171; border-color: rgba(220,38,38,0.2);">Reset to Default</button>
       </div>
     </div>
 
     <!-- Stats Panel (hidden by default) -->
     <div class="stats-panel" id="statsPanel" style="display: none;">
       <div class="stats-header">
-        <span class="stats-title">Listening History</span>
+        <span class="stats-title" data-i18n="listening_history">Listening History</span>
         <button class="icon-btn" id="closeStatsBtn" title="Close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -446,7 +447,7 @@
             <line x1="8" y1="2" x2="8" y2="6" />
             <line x1="3" y1="10" x2="21" y2="10" />
           </svg>
-          <span id="rangeBtnLabel">All time</span>
+          <span id="rangeBtnLabel" data-i18n="range_all">All time</span>
           <svg class="range-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="6 9 12 15 18 9" />
@@ -454,33 +455,33 @@
         </button>
         <div class="range-panel" id="rangePanel" style="display: none;">
           <div class="range-presets" id="rangePresets">
-            <button data-preset="today">Today</button>
-            <button data-preset="yesterday">Yesterday</button>
-            <button data-preset="24h">Last 24 Hours</button>
-            <button data-preset="7d">Last 7 Days</button>
-            <button data-preset="14d">Last 14 Days</button>
-            <button data-preset="30d">Last 30 Days</button>
-            <button data-preset="month">This Month</button>
-            <button data-preset="lastmonth">Last Month</button>
+            <button data-preset="today" data-i18n="range_today">Today</button>
+            <button data-preset="yesterday" data-i18n="range_yesterday">Yesterday</button>
+            <button data-preset="24h" data-i18n="range_24h">Last 24 Hours</button>
+            <button data-preset="7d" data-i18n="range_7d">Last 7 Days</button>
+            <button data-preset="14d" data-i18n="range_14d">Last 14 Days</button>
+            <button data-preset="30d" data-i18n="range_30d">Last 30 Days</button>
+            <button data-preset="month" data-i18n="range_month">This Month</button>
+            <button data-preset="lastmonth" data-i18n="range_last_month">Last Month</button>
             <button data-preset="all" class="active">All time</button>
           </div>
           <div class="range-custom">
             <div class="range-dates">
-              <label class="range-date-label">Start Date
+              <label class="range-date-label" data-i18n="start_date">Start Date
                 <input type="date" id="rangeStart">
               </label>
               <span class="range-arrow">&rarr;</span>
-              <label class="range-date-label">End Date
+              <label class="range-date-label" data-i18n="end_date">End Date
                 <input type="date" id="rangeEnd">
               </label>
             </div>
-            <button class="range-apply" id="rangeApply">Apply</button>
+            <button class="range-apply" id="rangeApply" data-i18n="apply">Apply</button>
           </div>
         </div>
       </div>
       <div class="stats-grid">
         <div class="stat-card bandwidth-card">
-          <div class="stat-label">Bandwidth saved</div>
+          <div class="stat-label" data-i18n="bandwidth_saved">Bandwidth saved</div>
           <div class="stats-filter">
             <select id="refResolution">
               <option value="1000">480p</option>
@@ -488,32 +489,32 @@
               <option value="5000" selected>1080p</option>
               <option value="20000">4K</option>
             </select>
-            <span class="vs-label">vs</span>
+            <span class="vs-label" data-i18n="vs">vs</span>
           </div>
           <div class="stat-value" id="bandwidthValue">0 MB</div>
         </div>
         <div class="stat-card time-card">
-          <div class="stat-label">Time listened</div>
+          <div class="stat-label" data-i18n="time_listened">Time listened</div>
           <div class="time-stats-row">
             <div class="mini-stat">
               <div class="stat-value" id="timeSavedValue">0m 0s</div>
-              <div class="stat-label">Duration</div>
+              <div class="stat-label" data-i18n="duration">Duration</div>
             </div>
             <div class="mini-stat">
               <div class="stat-value" id="bandwidthUsedValue">0 MB</div>
-              <div class="stat-label">Used</div>
+              <div class="stat-label" data-i18n="used">Used</div>
             </div>
           </div>
         </div>
       </div>
       <div class="weekly-chart" id="weeklyChart" style="display: none;">
         <div class="weekly-chart-header">
-          <span class="weekly-chart-title">Daily listening · last 7 days</span>
+          <span class="weekly-chart-title" data-i18n="daily_listening">Daily listening · last 7 days</span>
           <span class="weekly-chart-total" id="weeklyTotal"></span>
         </div>
         <div class="weekly-bars" id="weeklyBars"></div>
       </div>
-      <button class="reset-btn" id="resetStatsBtn">Reset History</button>
+      <button class="reset-btn" id="resetStatsBtn" data-i18n="reset_history">Reset History</button>
     </div>
 
 
@@ -524,7 +525,7 @@
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M3 6h18M3 12h18M3 18h10" />
         </svg>
-        <span>Playlists</span>
+        <span data-i18n="playlists">Playlists</span>
       </div>
       <div class="active-downloads-list" id="playlistBatchesList">
         <!-- Populated by JS -->
@@ -539,7 +540,7 @@
           <polyline points="7 10 12 15 17 10" />
           <line x1="12" y1="15" x2="12" y2="3" />
         </svg>
-        <span>Active Downloads</span>
+        <span data-i18n="active_downloads">Active Downloads</span>
       </div>
       <div class="active-downloads-list" id="activeDownloadsList">
         <!-- Populated by JS -->
@@ -560,7 +561,7 @@
             <polyline points="3 6 5 6 21 6"></polyline>
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
           </svg>
-          <span style="font-size:10px;">Recent Activity</span>
+          <span style="font-size:10px;" data-i18n="recent_activity">Recent Activity</span>
         </div>
         <button id="clearHistoryBtn" title="Clear History"
           style="background:none; border:none; cursor:pointer; color:var(--text-muted); transition: color 0.15s; padding:2px;">
@@ -586,7 +587,7 @@
           <line x1="12" y1="20" x2="12" y2="4" />
           <line x1="6" y1="20" x2="6" y2="14" />
         </svg>
-        <span>Stats</span>
+        <span data-i18n="stats">Stats</span>
       </button>
       <button class="footer-btn" id="openSettingsBtn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -595,7 +596,7 @@
           <path
             d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
-        <span>Settings</span>
+        <span data-i18n="settings">Settings</span>
       </button>
       <button class="footer-btn" id="togglePlayerBtn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -604,7 +605,7 @@
           <line x1="8" y1="21" x2="16" y2="21" />
           <line x1="12" y1="17" x2="12" y2="21" />
         </svg>
-        <span>Show Player</span>
+        <span data-i18n="show_player">Show Player</span>
       </button>
     </div>
 
@@ -616,15 +617,16 @@
         <polyline points="7 10 12 15 17 10" />
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
-      <span>Download Audio/Video</span>
+      <span data-i18n="download_av">Download Audio/Video</span>
     </button>
 
-    <div class="footer-credits">
-      Enhanced by <a href="https://www.linkedin.com/in/islam-tareq-acc" target="_blank" rel="noopener">Islam Tarek</a><br>
+    <div class="footer-credits" data-i18n="enhanced_by">
+      Enhanced by <a href="https://www.linkedin.com/in/islam-tareq-acc" target="_blank" rel="noopener">Islam Tarek</a><br data-i18n="based_on">
       Based on SaveZone by <a href="https://linkedin.com/in/abdelrhmanuzaki" target="_blank" rel="noopener">Abdelrahman Zaki</a> (MIT)
       <div id="engineVersionLabel" style="font-size:8px; color:var(--text-muted); margin-top:2px;"></div>
     </div>
   </div>
+  <script src="i18n.js"></script>
   <script src="download_names.js"></script>
   <script src="popup.js"></script>
 </body>
