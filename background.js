@@ -635,6 +635,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  else if (message.type === 'DOWNLOAD_LINK') {
+    const { url, formatId, filename } = message;
+    const params = new URLSearchParams();
+    params.set('url', url);
+    if (formatId != null) params.set('format_id', formatId);
+    if (filename) params.set('filename', filename);
+
+    apiFetch(`/link/start?${params.toString()}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.detail) {
+          sendResponse({ success: false, error: String(data.detail) });
+          return;
+        }
+        sendResponse({
+          success: true,
+          downloadId: data.download_id,
+          status: data.status,
+          renamed_old: data.renamed_old
+        });
+      })
+      .catch(e => {
+        sendResponse({
+          success: false,
+          error: e.message,
+          engineOffline: isEngineUnreachableError(e)
+        });
+      });
+
+    return true;
+  }
+
   else if (message.type === 'GET_ACTIVE_DOWNLOADS') {
     Promise.allSettled([
       apiFetch('/downloads/status').then(r => r.json()),
