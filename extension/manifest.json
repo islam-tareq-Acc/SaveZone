@@ -2,9 +2,9 @@
   "manifest_version": 3,
   "name": "SaveZone",
   "short_name": "SaveZone",
-  "version": "1.9.3",
+  "version": "1.9.5",
   "description": "Play YouTube through a local audio engine, download audio/video and playlists from YouTube or any yt-dlp-supported link, and hide distractions with Focus Mode.",
-  "author": "Islam Tarek (based on SaveZone by Abdelrahman Zaki, MIT)",
+  "author": "Islam Tareq (based on SaveZone by Abdelrahman Zaki, MIT)",
   "permissions": [
     "activeTab",
     "scripting",
