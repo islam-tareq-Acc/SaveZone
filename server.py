@@ -10,7 +10,7 @@ import time
 import traceback
 import urllib.request
 import uuid
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -216,6 +216,98 @@ def sanitize_video_id(video_id: str) -> str:
     return video_id
 
 
+def sanitize_link_url(url: str) -> str:
+    """Validate a user-pasted media URL for the any-link downloader.
+
+    http/https only, no credentials/whitespace, sane length. yt-dlp itself
+    decides whether the site is supported; this is just input hygiene.
+    """
+    url = (url or "").strip()
+    if not url or len(url) > 2048:
+        raise HTTPException(status_code=400, detail="Invalid URL")
+    if any(ch.isspace() for ch in url):
+        raise HTTPException(status_code=400, detail="Invalid URL")
+    if not re.match(r"^https?://", url, flags=re.IGNORECASE):
+        raise HTTPException(status_code=400, detail="Only http(s) links are supported")
+    netloc = urlsplit(url).netloc
+    if not netloc or "@" in netloc:
+        raise HTTPException(status_code=400, detail="URLs with credentials are not allowed")
+    return url
+
+
+def link_key_for_url(url: str) -> str:
+    """Stable synthetic key for a link download (video_id slot)."""
+    import hashlib
+    return "link_" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+class _RedirectCaptured(Exception):
+    def __init__(self, url: str):
+        super().__init__(url)
+        self.url = url
+
+
+class _CaptureRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Abort at the first redirect instead of following it: we want the
+    Location, not the target's bytes (the target can be a media file)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        raise _RedirectCaptured(newurl)
+
+
+def resolve_link_url(url: str) -> str:
+    """Unwrap short links (lnkd.in, bit.ly, t.co, ...) to the final URL.
+
+    Follows up to 5 redirect hops without ever downloading a body, no
+    cookies, browser UA. yt-dlp extractors match the canonical URL much
+    more reliably than a shortener hop. Falls back to the last URL that
+    still worked when a hop fails.
+    """
+    opener = urllib.request.build_opener(_CaptureRedirectHandler())
+    current = url
+    for _ in range(5):
+        try:
+            req = urllib.request.Request(current, headers={"User-Agent": BROWSER_UA})
+            with opener.open(req, timeout=10) as resp:
+                final = resp.geturl() or current
+            return final if re.match(r"^https?://", final, flags=re.IGNORECASE) else current
+        except _RedirectCaptured as hop:
+            if not re.match(r"^https?://", hop.url, flags=re.IGNORECASE):
+                return current
+            current = hop.url
+        except Exception:
+            return current
+    return current
+
+
+def extract_link_info(url: str) -> dict:
+    """Extract info for a pasted link with one retry.
+
+    Guest extraction from sites like LinkedIn is flaky (rate limits, A/B
+    guest pages); one retry absorbs most transient failures without
+    hiding systematic ones.
+    """
+    last_exc: Exception | None = None
+    for attempt in (1, 2):
+        try:
+            with yt_dlp.YoutubeDL(get_ydl_common_opts()) as ydl:  # type: ignore[arg-type]
+                info = ydl.extract_info(url, download=False)
+            if info is not None:
+                return info
+            last_exc = RuntimeError("Could not read this link")
+        except Exception as exc:
+            last_exc = exc
+        if attempt == 1:
+            time.sleep(1)
+    raise last_exc  # type: ignore[misc]
+
+
 def record_download_output(dl_id: str, filename: str | None) -> None:
     if not filename:
         return
@@ -284,9 +376,10 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
 
 @app.get("/ping")
 async def ping():
+    ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.3.1-windows"}
+            "version": "1.9.2-windows", "ytdlp_version": ytdlp_ver}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -326,6 +419,19 @@ def collect_and_dedupe_formats(info: dict) -> dict:
         ext = fmt.get("ext")
         fps = round(fmt.get("fps") or 0)
 
+        # Sites like LinkedIn serve progressive mp4s with both codecs
+        # unknown: neither branch below would keep them. Classify by
+        # container when codec info is missing entirely.
+        if vcodec is None and acodec is None and fmt.get("url"):
+            container = (ext or "").lower()
+            if container in ("mp4", "m4v", "mov", "webm", "mkv", "avi"):
+                vcodec = "unknown"
+                acodec = "unknown"
+                height = 0
+            elif container in ("mp3", "m4a", "aac", "opus", "ogg", "wav", "flac"):
+                vcodec = "none"
+                acodec = acodec or "unknown"
+
         if (vcodec == "none" or not vcodec) and (acodec != "none" and acodec):
             audio_formats.append(
                 {
@@ -339,12 +445,12 @@ def collect_and_dedupe_formats(info: dict) -> dict:
                     "quality_label": f"{round(fmt.get('abr', 0) or 0)} kbps",
                 }
             )
-        elif (vcodec != "none" and vcodec) and height:
+        elif (vcodec != "none" and vcodec) and (height or vcodec == "unknown"):
             video_formats.append(
                 {
                     "format_id": format_id,
                     "ext": ext or "mp4",
-                    "resolution": f"{height}p",
+                    "resolution": f"{height}p" if height else "unknown",
                     "height": height,
                     "width": width,
                     "filesize": filesize,
@@ -352,7 +458,15 @@ def collect_and_dedupe_formats(info: dict) -> dict:
                     "vcodec": vcodec,
                     "codec_rank": video_codec_rank(vcodec),
                     "has_audio": bool(acodec and acodec != "none"),
-                    "quality_label": f"{height}p" + (f" {fps}fps" if fps else ""),
+                    "quality_label": (
+                        f"{height}p" + (f" {fps}fps" if fps else "")
+                        if height
+                        else (
+                            f"{round(fmt.get('tbr') or 0)} kbps"
+                            if fmt.get("tbr")
+                            else (fmt.get("format_note") or f"Video ({ext or 'mp4'})")
+                        )
+                    ),
                 }
             )
 
@@ -945,6 +1059,7 @@ def begin_download_entry(
     safe_filename: str | None,
     output_dir: Path | None = None,
     batch_id: str | None = None,
+    source_url: str | None = None,
 ) -> tuple[str, bool]:
     """Register a download in ACTIVE_DOWNLOADS (with _old rename if the
     target file already exists). Returns (dl_id, renamed_old)."""
@@ -977,9 +1092,16 @@ def begin_download_entry(
                         )
 
     is_merged = ("+" in format_id or "bestaudio" in format_id) if format_id else False
+    if safe_filename:
+        default_name = safe_filename
+    elif source_url:
+        base = urlsplit(source_url).path.rstrip("/").rsplit("/", 1)[-1] or "Download"
+        default_name = f"Link_{base}"[:120]
+    else:
+        default_name = f"YouTube_Video_{video_id}"
     dl_entry = {
         "id": dl_id,
-        "name": safe_filename or f"YouTube_Video_{video_id}",
+        "name": default_name,
         "percent": 0,
         "received": 0,
         "totalBytes": 0,
@@ -993,6 +1115,7 @@ def begin_download_entry(
         "req_video_id": video_id,
         "req_format_id": format_id,
         "req_filename": safe_filename,
+        "req_source_url": source_url,
         "is_merged": is_merged,
         "phase": None,
         "_stream_count": 1,
@@ -1030,6 +1153,7 @@ def run_single_download(
     format_id: str | None,
     safe_filename: str | None,
     output_dir: Path | None = None,
+    source_url: str | None = None,
 ) -> str:
     """Download one video synchronously (blocks the calling thread).
 
@@ -1039,6 +1163,11 @@ def run_single_download(
     """
     out_dir = output_dir or SAVE_PATH
     progress_hook, postprocessor_hook = make_download_hooks(dl_id)
+    # YouTube downloads target the watch URL; any-link downloads target the
+    # pasted URL. The itag-18 fallback is YouTube-only — generic sites get
+    # "best" as the fallback instead.
+    target_url = source_url or f"https://www.youtube.com/watch?v={video_id}"
+    fallback_fmt = "best" if source_url else "18"
 
     # Try the user's requested format first (works again with current
     # yt-dlp). If YouTube tightens access again (the PO-token arms race),
@@ -1060,7 +1189,7 @@ def run_single_download(
 
     def build_opts(fmt: str, with_subs: bool = True) -> dict:
         opts = {
-            **get_ydl_common_opts(pin_android=(fmt == "18")),
+            **get_ydl_common_opts(pin_android=(fmt == "18" and not source_url)),
             "format": fmt,
             "outtmpl": str(out_dir / "%(title)s.%(ext)s"),
             "quiet": True,
@@ -1071,8 +1200,8 @@ def run_single_download(
         if safe_filename:
             base, _ext = os.path.splitext(safe_filename)
             opts["outtmpl"] = str(out_dir / f"{base}.%(ext)s")
-        # Only the fallback path needs audio extraction.
-        if fmt == "18" and mode == "audio":
+        # Only the YouTube fallback path needs audio extraction.
+        if fmt == "18" and mode == "audio" and not source_url:
             opts["postprocessors"] = [
                 {
                     "key": "FFmpegExtractAudio",
@@ -1098,13 +1227,11 @@ def run_single_download(
     try:
         last_error: Exception | None = None
         subs_on = get_subtitle_settings()["enabled"]
-        for fmt in (format_id or "best", "18"):
+        for fmt in (format_id or "best", fallback_fmt):
             for with_subs in ((True, False) if subs_on else (False,)):
                 try:
                     with yt_dlp.YoutubeDL(build_opts(fmt, with_subs)) as ydl:  # type: ignore[arg-type]
-                        ydl.download(
-                            [f"https://www.youtube.com/watch?v={video_id}"]
-                        )
+                        ydl.download([target_url])
                     last_error = None
                     break
                 except ValueError:
@@ -1193,6 +1320,61 @@ def run_single_download(
 
     with _downloads_lock:
         return ACTIVE_DOWNLOADS.get(dl_id, {}).get("state", "error")
+
+
+@app.get("/link/formats")
+def get_link_formats(
+    url: str, x_savezone_auth: str | None = Header(default=None)
+):
+    """Format listing for any yt-dlp-supported link (not only YouTube)."""
+    require_auth(x_savezone_auth)
+    url = resolve_link_url(sanitize_link_url(url))
+
+    try:
+        info = extract_link_info(url)
+    except Exception as exc:
+        detail = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or "Could not read this link"
+        raise HTTPException(status_code=400, detail=detail[:400])
+
+    if info is None:
+        raise HTTPException(status_code=400, detail="Could not read this link")
+    if info.get("_type") == "playlist":
+        raise HTTPException(
+            status_code=400,
+            detail="This link is a playlist, which the link downloader does not support yet",
+        )
+
+    result = collect_and_dedupe_formats(info)
+    result["title"] = info.get("title") or "Media"
+    result["extractor"] = info.get("extractor_key") or info.get("extractor")
+    result["duration"] = info.get("duration")
+    result["thumbnail"] = info.get("thumbnail")
+    result["webpage_url"] = info.get("webpage_url") or url
+    return result
+
+
+@app.get("/link/start")
+async def start_link_download(
+    url: str,
+    format_id: str | None = None,
+    filename: str | None = None,
+    x_savezone_auth: str | None = Header(default=None),
+):
+    """Start a download for any yt-dlp-supported link."""
+    require_auth(x_savezone_auth)
+    url = resolve_link_url(sanitize_link_url(url))
+    safe_filename = ensure_basename_filename(filename) if filename else None
+
+    key = link_key_for_url(url)
+    dl_id, renamed_old = begin_download_entry(
+        key, format_id, safe_filename, source_url=url
+    )
+
+    def download_task() -> None:
+        run_single_download(dl_id, key, format_id, safe_filename, source_url=url)
+
+    threading.Thread(target=download_task, daemon=True).start()
+    return {"status": "downloading", "download_id": dl_id, "renamed_old": renamed_old}
 
 
 @app.get("/start_download/{video_id}")
@@ -1610,8 +1792,13 @@ async def resume_download(
         if download["req_filename"]:
             base, _ext = os.path.splitext(download["req_filename"])
             outtmpl = f"{base}.%(ext)s"
+        source_url = download.get("req_source_url")
+        target_url = (
+            source_url
+            or f"https://www.youtube.com/watch?v={download['req_video_id']}"
+        )
         ydl_opts = {
-            **get_ydl_common_opts(pin_android=(fmt == "18")),
+            **get_ydl_common_opts(pin_android=(fmt == "18" and not source_url)),
             "format": fmt,
             "outtmpl": str(SAVE_PATH / outtmpl),
             "progress_hooks": [progress_hook],
@@ -1621,9 +1808,7 @@ async def resume_download(
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
-                ydl.download(
-                    [f"https://www.youtube.com/watch?v={download['req_video_id']}"]
-                )
+                ydl.download([target_url])
 
             with _downloads_lock:
                 should_finalize = ACTIVE_DOWNLOADS.get(dl_id, {}).get("action") not in [
