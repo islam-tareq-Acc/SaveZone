@@ -1605,8 +1605,9 @@ document.addEventListener('DOMContentLoaded', () => {
     dlBasicVideoFormats && (dlBasicVideoFormats.innerHTML = '');
     dlBasicAudioFormats && (dlBasicAudioFormats.innerHTML = '');
 
-    // Link mode is Basic-tab only: no per-codec table, no playlist hero.
-    dlTabAdvanced && (dlTabAdvanced.style.display = 'none');
+    // Link mode has the same Basic + Advanced tabs as YouTube mode
+    // (advanced download for external links, 1.9.4). No playlist hero.
+    dlTabAdvanced && (dlTabAdvanced.style.display = '');
     dlCurrentTab = 'basic';
     dlTabBasic?.classList.add('active');
     dlTabAdvanced?.classList.remove('active');
@@ -1657,6 +1658,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (audioBasic.length) {
         renderFormatGroup('Audio Only', audioBasic, data.audio_formats_all || [], url, true, linkTitle, [], dlBasicAudioFormats);
+      }
+
+      window._dlFullData = data;
+      if (dlAdvancedContent) {
+        dlAdvancedContent.dataset.videoId = '';
+        dlAdvancedContent.dataset.title = linkTitle;
+        renderAdvancedTable(data);
       }
 
       if (!videoBasic.length && !audioBasic.length) {
@@ -2884,7 +2892,13 @@ ${isComplete && d.path ? `
           // Server might not be running, proceed anyway
         }
 
-        chrome.runtime.sendMessage({
+        chrome.runtime.sendMessage(linkModeUrl ? {
+          type: 'DOWNLOAD_LINK',
+          url: linkModeUrl,
+          formatId: formatId,
+          title: `${label}.${ext}`,
+          filename: filename
+        } : {
           type: 'DOWNLOAD_VIDEO',
           videoId: videoId,
           formatId: formatId,
