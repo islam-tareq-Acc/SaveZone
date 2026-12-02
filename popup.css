@@ -2012,3 +2012,50 @@ body.expanded {
   border-color: var(--accent-primary);
   background: var(--accent-primary);
 }
+
+/* Any-link downloader card */
+.link-card {
+  margin: 8px 10px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.link-card-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.link-card-row {
+  display: flex;
+  gap: 6px;
+}
+.link-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font-size: 10px;
+}
+.link-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+.link-fetch-btn {
+  background: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+  color: #fff;
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  font-size: 10px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.link-fetch-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
