@@ -702,6 +702,10 @@ body.expanded {
   background: linear-gradient(to right, var(--accent-primary) var(--vol-percent), rgba(255, 255, 255, 0.06) var(--vol-percent));
 }
 
+[dir="rtl"] .volume-slider-sm {
+  background: linear-gradient(to left, var(--accent-primary) var(--vol-percent), rgba(255, 255, 255, 0.06) var(--vol-percent));
+}
+
 .volume-slider-sm::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 10px;
