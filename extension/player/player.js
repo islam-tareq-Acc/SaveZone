@@ -1,3 +1,10 @@
+// 1.9.6: apply saved UI language (shared i18n with the popup)
+try {
+  chrome.storage.local.get('sz_ui_lang', (res) => {
+    const lang = res && res.sz_ui_lang === 'ar' ? 'ar' : 'en';
+    if (typeof szApplyLang === 'function') szApplyLang(lang);
+  });
+} catch (e) { }
 // SaveZone - Standalone Player Script
 (function() {
   let audioElement = null;
@@ -80,7 +87,7 @@
     if (audioElement.duration) {
       const pct = audioElement.currentTime / audioElement.duration * 100;
       if (fill) fill.style.width = pct + '%';
-      if (thumb) thumb.style.left = pct + '%';
+      if (thumb) thumb.style.insetInlineStart = pct + '%';
     }
     if (timeEl) timeEl.textContent = formatTime(audioElement.currentTime);
     if (durEl && audioElement.duration) durEl.textContent = formatTime(audioElement.duration);
@@ -167,8 +174,9 @@
       progress.addEventListener('click', (e) => {
         if (!audioElement || !isFinite(audioElement.duration)) return;
         const rect = progress.getBoundingClientRect();
-        const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        audioElement.currentTime = pos * audioElement.duration;
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const rtl = getComputedStyle(progress).direction === 'rtl';
+        audioElement.currentTime = (rtl ? 1 - frac : frac) * audioElement.duration;
       });
     }
 
