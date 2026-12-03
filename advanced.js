@@ -1,3 +1,12 @@
+// 1.9.6: apply saved UI language (shared i18n with the popup)
+try {
+  chrome.storage.local.get('sz_ui_lang', (res) => {
+    const lang = res && res.sz_ui_lang === 'ar' ? 'ar' : 'en';
+    if (typeof szApplyLang === 'function') szApplyLang(lang);
+    // Re-render dynamic strings (table headers, counts) in the new language.
+    if (typeof renderTable === 'function') renderTable();
+  });
+} catch (e) { }
 let currentFormats = { video: [], audio: [] };
 let allFormats = { video: [], audio: [] };
 let currentTab = 'video';
@@ -30,6 +39,16 @@ function parseQueryString() {
   };
 }
 
+function szFormatCount(n) {
+  if (window.SZ_LANG === 'ar') {
+    if (n === 1) return szT('formats_count_one');
+    if (n === 2) return szT('formats_count_two');
+    if (n >= 3 && n <= 10) return szT('formats_count_few');
+    return szT('formats_count_many');
+  }
+  return n === 1 ? szT('formats_count_one') : szT('formats_count_many');
+}
+
 async function loadFormats() {
   const { videoId: vid, title } = parseQueryString();
   videoId = vid;
@@ -47,7 +66,7 @@ async function loadFormats() {
       data = cached[cacheKey];
     } else {
       const res = await apiFetch(`/formats/${videoId}`);
-      if (!res.ok) throw new Error('No formats found. Please open Download in popup first.');
+      if (!res.ok) throw new Error(szT('no_formats_open_popup'));
       data = await res.json();
       await chrome.storage.local.set({ [cacheKey]: data });
     }
@@ -57,13 +76,14 @@ async function loadFormats() {
 
     document.getElementById('loadingState').style.display = 'none';
     document.getElementById('tableWrapper').style.display = 'block';
-    document.getElementById('formatCount').textContent = `${allFormats.video.length + allFormats.audio.length} formats`;
+    const fmtN = allFormats.video.length + allFormats.audio.length;
+    document.getElementById('formatCount').textContent = `${fmtN} ${szFormatCount(fmtN)}`;
 
     renderTable();
   } catch (err) {
     document.getElementById('loadingState').style.display = 'none';
     document.getElementById('errorState').style.display = 'block';
-    document.getElementById('errorState').textContent = err.message || 'Error loading formats';
+    document.getElementById('errorState').textContent = err.message || szT('err_loading_formats');
   }
 }
 
@@ -148,12 +168,12 @@ function renderTable() {
   const isVideo = currentTab === 'video';
   const cols = [
     { key: 'id', label: 'ID' },
-    { key: 'quality', label: 'Quality' },
-    { key: isVideo ? 'fps' : 'bitrate', label: isVideo ? 'FPS' : 'Bitrate' },
-    { key: 'codec', label: 'Codec' },
-    { key: 'size', label: 'Size' },
-    { key: 'container', label: 'Container' },
-    { key: 'audio', label: 'Audio' },
+    { key: 'quality', label: szT('col_quality') },
+    { key: isVideo ? 'fps' : 'bitrate', label: isVideo ? szT('col_fps') : szT('col_bitrate') },
+    { key: 'codec', label: szT('col_codec') },
+    { key: 'size', label: szT('col_size') },
+    { key: 'container', label: szT('col_container') },
+    { key: 'audio', label: szT('col_audio') },
     { key: '', label: '' }
   ];
 
@@ -210,7 +230,7 @@ function renderTable() {
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
-            Download
+            ${szT('download_word')}
           </button>
         </td>
       </tr>
@@ -232,7 +252,7 @@ function renderTable() {
         const checkData = await checkRes.json();
         
         if (checkData.exists) {
-          const proceed = confirm(`⚠️ File "${filename}" already exists!\n\nIt will be renamed to "${checkData.new_filename}" and re-downloaded.\n\nClick OK to proceed or Cancel to abort.`);
+          const proceed = confirm('⚠️ ' + szT('file_exists_msg').replace('{name}', filename).replace('{new}', checkData.new_filename) + '\n\n' + szT('click_ok_cancel'));
           if (!proceed) return;
         }
       } catch (e) {
@@ -247,12 +267,12 @@ function renderTable() {
         filename: filename
       }, (response) => {
         if (response && response.status === 'already_exists') {
-          alert('✅ Already fully downloaded!');
+          alert(szT('already_downloaded'));
         } else if (response && response.renamed_old) {
-          alert('⚠️ File already exists. Previous file was renamed (e.g., _old1) and new download started.');
+          alert(szT('renamed_old'));
         } else {
           btn.classList.add('done');
-          btn.innerHTML = '✓ Done';
+          btn.innerHTML = szT('done_check');
         }
       });
     });
