@@ -10,10 +10,10 @@
     <div class="player-content">
       <!-- Header -->
       <div class="player-header">
-        <span class="player-title" id="playerTitle">No track loaded</span>
+        <span class="player-title" id="playerTitle" data-i18n="no_track">No track loaded</span>
         <button class="player-close" id="playerClose" title="Close">&times;</button>
       </div>
-      <div class="player-info" id="playerInfo">Waiting...</div>
+      <div class="player-info" id="playerInfo" data-i18n="waiting">Waiting...</div>
 
       <!-- Transport -->
       <div class="transport-controls">
@@ -84,19 +84,19 @@
       <!-- Settings Popover -->
       <div class="settings-popover" id="settingsPopover" style="display: none;">
         <div class="setting-row">
-          <span class="setting-label">Quality</span>
+          <span class="setting-label" data-i18n="quality_word">Quality</span>
           <div class="quality-selector">
-            <select id="audioQuality" title="Audio Quality">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high" selected>High</option>
+            <select id="audioQuality" title="Audio Quality" data-i18n-title="audio_quality_title">
+              <option value="low" data-i18n="low_word">Low</option>
+              <option value="medium" data-i18n="medium_word">Medium</option>
+              <option value="high" selected data-i18n="high_word">High</option>
             </select>
           </div>
         </div>
         <div class="setting-row">
-          <span class="setting-label">Speed</span>
+          <span class="setting-label" data-i18n="speed_word">Speed</span>
           <div class="speed-selector">
-            <select id="playbackSpeed" title="Playback Speed">
+            <select id="playbackSpeed" title="Playback Speed" data-i18n-title="playback_speed_title">
               <option value="0.25">0.25x</option>
               <option value="0.5">0.5x</option>
               <option value="0.75">0.75x</option>
@@ -111,6 +111,7 @@
       </div>
     </div>
   </div>
+  <script src="../i18n.js"></script>
   <script src="player.js"></script>
 </body>
 </html>
