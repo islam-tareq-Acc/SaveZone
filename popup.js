@@ -107,7 +107,7 @@ function setEngineConnectivity(isOnline, options = {}) {
   if (notify) {
     const now = Date.now();
     if (now - lastEngineOfflineToastAt > ENGINE_OFFLINE_TOAST_COOLDOWN_MS) {
-      showToast('Engine could not start by itself. Run START_SaveZone.cmd once.', 'error', 4500);
+      showToast(szT('err_engine_start'), 'error', 4500);
       lastEngineOfflineToastAt = now;
     }
   }
@@ -192,7 +192,7 @@ function showToast(message, type = 'success', duration = 3000) {
 
 // alert()/confirm()/prompt() are silently disabled in extension popups,
 // so all confirmations go through this inline dialog instead.
-function showConfirmDialog(message, confirmText = 'Confirm', cancelText = 'Cancel') {
+function showConfirmDialog(message, confirmText = szT('confirm'), cancelText = szT('cancel')) {
   return new Promise((resolve) => {
     const dialog = document.getElementById('confirmDialog');
     const msgEl = document.getElementById('confirmMessage');
@@ -338,14 +338,14 @@ function updateAudioLangUI() {
         audioLangSelect.appendChild(opt);
       });
       audioLangSelect.disabled = false;
-      audioLangSelect.title = 'Audio language of the current video';
+      audioLangSelect.title = szT('audio_lang_current');
     } else {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.textContent = 'Original only';
+      opt.textContent = szT('original_only');
       audioLangSelect.appendChild(opt);
       audioLangSelect.disabled = true;
-      audioLangSelect.title = 'This video has no dubbed audio tracks';
+      audioLangSelect.title = szT('no_dubbed');
     }
     audioLangSelect.dataset.lastFingerprint = fingerprint;
   }
@@ -392,7 +392,7 @@ function updateQualityUI() {
       qualitySelect.value = currentAudioInfo.currentFormatId;
     }
   } else {
-    qualitySelect.innerHTML = '<option value="">No formats available</option>';
+    qualitySelect.innerHTML = `<option value="">${szT('no_formats')}</option>`;
     qualitySelect.dataset.lastFingerprint = '';
   }
 }
@@ -417,11 +417,11 @@ function rangeLabel(range) {
     };
     return `${range.start ? fmt(range.start) : '…'} - ${range.end ? fmt(range.end) : '…'}`;
   }
-  return RANGE_LABELS[range.preset] || 'All time';
+  return szT('range_' + range.preset) || RANGE_LABELS[range.preset] || szT('range_all');
 }
 
 function rangeSuffix(range) {
-  if (range.preset === 'all') return 'overall';
+  if (range.preset === 'all') return szT('range_overall');
   return rangeLabel(range).toLowerCase();
 }
 
@@ -503,8 +503,8 @@ function updateStatsLabels() {
   if (bandwidthUsedValue) bandwidthUsedValue.textContent = formatBytes(displayUsed);
 
   const labels = document.querySelectorAll('.stat-card .stat-label');
-  if (labels[0]) labels[0].textContent = `Bandwidth saved (${rangeSuffix(currentRange)})`;
-  if (labels[1]) labels[1].textContent = `Time listened (${rangeSuffix(currentRange)})`;
+  if (labels[0]) labels[0].textContent = `${szT('bandwidth_saved')} (${rangeSuffix(currentRange)})`;
+  if (labels[1]) labels[1].textContent = `${szT('time_listened')} (${rangeSuffix(currentRange)})`;
 
   renderWeeklyChart();
 }
@@ -579,7 +579,7 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((data) => {
       const el = document.getElementById('engineVersionLabel');
       if (el && data && data.version) {
-        el.textContent = `Engine ${data.version}`
+        el.textContent = `${szT('engine_word')} ${data.version}`
           + (data.ytdlp_version ? ` · yt-dlp ${data.ytdlp_version}` : '');
       }
     })
@@ -929,7 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Reset stats
   if (resetStatsBtn) {
     resetStatsBtn.addEventListener('click', async () => {
-      const ok = await showConfirmDialog('Delete all listening history and bandwidth statistics? This cannot be undone.', 'Delete');
+      const ok = await showConfirmDialog(szT('delete_history_q'), szT('delete_word'));
       if (ok) {
         chrome.storage.local.remove('usageHistory', () => {
           usageHistory = {};
@@ -944,10 +944,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const clearAllSettingsBtn = document.getElementById('clearAllSettingsBtn');
   if (clearAllSettingsBtn) {
     clearAllSettingsBtn.addEventListener('click', async () => {
-      const ok = await showConfirmDialog('Clear all extension settings and reset to defaults? This cannot be undone.', 'Reset');
+      const ok = await showConfirmDialog(szT('reset_settings_q'), szT('reset_word'));
       if (ok) {
         chrome.storage.local.clear(() => {
-          showToast('All settings cleared. Reloading...');
+          showToast(szT('settings_cleared'));
           setTimeout(() => window.location.reload(), 800);
         });
       }
@@ -986,7 +986,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saveNewPath = async () => {
       let cleanedPath = (savePathInput?.value || '').trim();
       if (!cleanedPath) {
-        showToast('Please enter a folder path.', 'error');
+        showToast(szT('enter_folder'), 'error');
         return;
       }
       cleanedPath = cleanedPath.replace(/^["']|["']$/g, '');
@@ -1005,13 +1005,13 @@ document.addEventListener('DOMContentLoaded', () => {
             savePathDisplay.textContent = currentSavePath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
           }
           hideEditor();
-          showToast(`Downloads will save to ${currentSavePath}`);
+          showToast(szT('downloads_save_to').replace('{path}', currentSavePath));
         } else {
-          showToast('Invalid path: ' + (data.message || 'Unknown error'), 'error', 4500);
+          showToast(szT('invalid_path') + ': ' + (data.message || szT('unknown_error')), 'error', 4500);
         }
       } catch (err) {
         debugLog(err);
-        showToast('Could not connect to engine. Is it running?', 'error', 4500);
+        showToast(szT('engine_unreachable'), 'error', 4500);
       }
     };
 
@@ -1028,7 +1028,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (picking) return;
       picking = true;
       changeSavePathBtn.disabled = true;
-      const pendingToast = showToast('Choose a folder in the window that opened (it may be behind the browser).', 'success', 60000);
+      const pendingToast = showToast(szT('choose_folder'), 'success', 60000);
       try {
         const res = await apiFetch('/settings/pick_folder', { method: 'POST' });
         const data = await res.json();
@@ -1039,19 +1039,19 @@ document.addEventListener('DOMContentLoaded', () => {
             savePathDisplay.textContent = currentSavePath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
           }
           hideEditor();
-          showToast(`Downloads will save to ${currentSavePath}`);
+          showToast(szT('downloads_save_to').replace('{path}', currentSavePath));
         } else if (data.status === 'cancelled') {
-          showToast('No folder chosen. The save location did not change.');
+          showToast(szT('no_folder_chosen'));
         } else if (data.status === 'busy') {
-          showToast('A folder window is already open.', 'error', 4000);
+          showToast(szT('folder_window_open'), 'error', 4000);
         } else {
-          showToast('Folder window unavailable. Type the path instead.', 'error', 4500);
+          showToast(szT('folder_window_unavail'), 'error', 4500);
           showTypedEditor();
         }
       } catch (err) {
         debugLog(err);
         if (pendingToast) pendingToast.remove();
-        showToast('Could not connect to engine. Is it running?', 'error', 4500);
+        showToast(szT('engine_unreachable'), 'error', 4500);
       } finally {
         picking = false;
         changeSavePathBtn.disabled = false;
@@ -1265,7 +1265,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (showFeedback) {
             const btn = document.getElementById('refreshPopupBtn');
             if (btn) btn.classList.remove('spinning');
-            showToast('Popup refreshed', 'success', 1500);
+            showToast(szT('popup_refreshed'), 'success', 1500);
           }
         });
       } else {
@@ -1273,7 +1273,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (showFeedback) {
           const btn = document.getElementById('refreshPopupBtn');
           if (btn) btn.classList.remove('spinning');
-          showToast('Popup refreshed', 'success', 1500);
+          showToast(szT('popup_refreshed'), 'success', 1500);
         }
       }
     });
@@ -1295,7 +1295,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const activeTab = tabs[0];
         const videoId = extractVideoIdPopup(activeTab?.url);
         if (!videoId) {
-          showToast('Open a YouTube video first to copy its link.', 'error', 3000);
+          showToast(szT('open_youtube_first'), 'error', 3000);
           return;
         }
         const url = 'https://www.youtube.com/watch?v=' + videoId;
@@ -1310,7 +1310,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const text = title ? `${title}\n${url}` : url;
         const done = () => {
           lastCopiedShareText = text;
-          showToast('Video link and title copied', 'success', 2500);
+          showToast(szT('copied_link'), 'success', 2500);
         };
         const fallbackCopy = () => {
           const ta = document.createElement('textarea');
@@ -1320,7 +1320,7 @@ document.addEventListener('DOMContentLoaded', () => {
           document.body.appendChild(ta);
           ta.select();
           try { document.execCommand('copy'); done(); }
-          catch (e) { showToast('Could not copy. Copy the address from the browser instead.', 'error', 3000); }
+          catch (e) { showToast(szT('could_not_copy'), 'error', 3000); }
           ta.remove();
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1654,10 +1654,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const audioBasic = (data.audio_formats_all || data.audio_formats_basic || []).filter(f => f.ext !== 'webm');
 
       if (videoBasic.length) {
-        renderFormatGroup('Video', videoBasic, data.video_formats_all || [], url, false, linkTitle, audioBasic, dlBasicVideoFormats);
+        renderFormatGroup(szT('group_video'), videoBasic, data.video_formats_all || [], url, false, linkTitle, audioBasic, dlBasicVideoFormats);
       }
       if (audioBasic.length) {
-        renderFormatGroup('Audio Only', audioBasic, data.audio_formats_all || [], url, true, linkTitle, [], dlBasicAudioFormats);
+        renderFormatGroup(szT('group_audio_only'), audioBasic, data.audio_formats_all || [], url, true, linkTitle, [], dlBasicAudioFormats);
       }
 
       window._dlFullData = data;
@@ -1756,7 +1756,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!videoId) {
       downloadLoading.style.display = 'none';
-      downloadError.textContent = 'No video detected.';
+      downloadError.textContent = szT('no_video');
       downloadError.style.display = 'block';
       return;
     }
@@ -1814,10 +1814,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const audioBasic = (data.audio_formats_all || data.audio_formats_basic || []).filter(f => f.ext !== 'webm');
 
       if (videoBasic.length) {
-        renderFormatGroup('Video', videoBasic, data.video_formats_all || [], videoId, false, videoTitle, audioBasic, dlBasicVideoFormats);
+        renderFormatGroup(szT('group_video'), videoBasic, data.video_formats_all || [], videoId, false, videoTitle, audioBasic, dlBasicVideoFormats);
       }
       if (audioBasic.length) {
-        renderFormatGroup('Audio Only', audioBasic, data.audio_formats_all || [], videoId, true, videoTitle, [], dlBasicAudioFormats);
+        renderFormatGroup(szT('group_audio_only'), audioBasic, data.audio_formats_all || [], videoId, true, videoTitle, [], dlBasicAudioFormats);
       }
 
       if (dlAdvancedContent) {
@@ -1827,12 +1827,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (videoBasic.length === 0 && audioBasic.length === 0) {
-        downloadError.textContent = 'No formats available.';
+        downloadError.textContent = szT('no_formats');
         downloadError.style.display = 'block';
       }
     } catch (err) {
       downloadLoading.style.display = 'none';
-      downloadError.textContent = err.message || 'Error fetching formats.';
+      downloadError.textContent = err.message || szT('err_fetch_formats');
       downloadError.style.display = 'block';
     }
   }
@@ -1908,8 +1908,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const thead = document.createElement('thead');
     thead.innerHTML = `
       <tr>
-        <th>Quality</th>
-        <th>Size</th>
+        <th>${szT('col_quality')}</th>
+        <th>${szT('col_size')}</th>
         <th></th>
       </tr>
     `;
@@ -1971,8 +1971,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (checkData.exists) {
             const proceed = await showConfirmDialog(
-              `File "${filename}" already exists!\n\nIt will be renamed to "${checkData.new_filename}" and re-downloaded.`,
-              'Download anyway', 'Cancel'
+              szT('file_exists_msg').replace('{name}', filename).replace('{new}', checkData.new_filename),
+              szT('download_anyway'), szT('cancel')
             );
             if (!proceed) return;
           }
@@ -2000,19 +2000,19 @@ document.addEventListener('DOMContentLoaded', () => {
             if (response?.engineOffline) {
               setEngineConnectivity(false, { notify: true });
             } else {
-              showToast('Could not start download. Please try again.', 'error', 4000);
+              showToast(szT('dl_start_failed'), 'error', 4000);
             }
             return;
           }
 
           if (response.status === 'already_exists') {
-            showToast('✅ Already downloaded!');
+            showToast(szT('already_downloaded'));
           } else if (response.renamed_old) {
-            showToast('⚠️ Previous file was renamed (e.g., _old1) and new download started.');
+            showToast(szT('renamed_old'));
 	          } else {
 	            btn.innerHTML = '✓';
 	            btn.style.background = 'var(--accent-success)';
-	            showToast('Download started. Track progress below.');
+	            showToast(szT('download_started'));
 	            startDownloadsPolling({ immediate: true, optimisticActive: true });
 	            
 	            // UX Enhancement: Scroll to progress bar
@@ -2394,8 +2394,8 @@ ${isComplete && d.path ? `
 
     const titleEl = document.getElementById('playlistHeroTitle');
     const countEl = document.getElementById('playlistHeroCount');
-    if (titleEl) titleEl.textContent = 'Playlist';
-    if (countEl) countEl.textContent = 'Resolving…';
+    if (titleEl) titleEl.textContent = szT('playlist');
+    if (countEl) countEl.textContent = szT('resolving');
     plInfo = null;
     setPlKind('audio');
 
@@ -2403,12 +2403,12 @@ ${isComplete && d.path ? `
     (async () => {
       const info = await fetchPlaylistInfo(currentPlaylistId);
       if (!info) {
-        if (countEl) countEl.textContent = 'Could not resolve playlist — is the engine running?';
+        if (countEl) countEl.textContent = szT('resolve_failed');
         return;
       }
       plInfo = info;
       if (titleEl) titleEl.textContent = info.title;
-      if (countEl) countEl.textContent = `${info.count} videos`;
+      if (countEl) countEl.textContent = `${info.count} ${szT('videos_count')}`;
       renderPlQuality();
     })();
   }
@@ -2482,7 +2482,7 @@ ${isComplete && d.path ? `
 
     const fmts = plKind === 'audio' ? plInfo.audio_formats : plInfo.video_formats;
     if (!fmts.length) {
-      list.innerHTML = '<div style="font-size:9px; color:var(--text-muted); text-align:center; padding:8px;">No formats available</div>';
+      list.innerHTML = `<div style="font-size:9px; color:var(--text-muted); text-align:center; padding:8px;">${szT('no_formats')}</div>`;
       return;
     }
 
@@ -2530,7 +2530,7 @@ ${isComplete && d.path ? `
 
   async function startPlaylistBatch(entry) {
     if (!currentPlaylistId || !plInfo || !entry) {
-      showToast('Pick a quality first', 'error', 3000);
+      showToast(szT('pick_quality'), 'error', 3000);
       return;
     }
     const formatId = plKind === 'audio'
@@ -2538,11 +2538,11 @@ ${isComplete && d.path ? `
       : (entry.has_audio ? String(entry.format_id) : `${entry.format_id}+bestaudio`);
     const per = plEstimateFor(entry);
     const total = per * (plInfo.count || 0);
-    const sizeLine = per > 0 ? `\n≈ ${formatBytes(per)}/video · ≈ ${formatBytes(total)} total` : '';
+    const sizeLine = per > 0 ? `\n≈ ${formatBytes(per)}${szT('per_video')} · ≈ ${formatBytes(total)} ${szT('total_word')}` : '';
 
     const ok = await showConfirmDialog(
-      `Download "${plInfo.title}"?\n\n${plInfo.count} videos · ${entry.quality_label || formatId}${sizeLine}\n→ new folder named after the playlist.\nYou can close this popup — the engine keeps going.`,
-      `Download ${plInfo.count}`, 'Cancel'
+      szT('pl_download_q').replace('{title}', plInfo.title).replace('{count}', plInfo.count).replace('{quality}', entry.quality_label || formatId).replace('{sizeline}', sizeLine),
+      szT('download_n').replace('{n}', plInfo.count), szT('cancel')
     );
     if (!ok) return;
 
@@ -2554,14 +2554,14 @@ ${isComplete && d.path ? `
       });
       const data = await res.json();
       if (res.ok && data.batch_id) {
-        showToast(`Playlist started — ${data.total} videos`);
+        showToast(`${szT('playlist_started')} ${data.total} ${szT('videos_count')}`);
         startDownloadsPolling({ immediate: true, optimisticActive: true });
       } else {
-        showToast('Playlist failed: ' + (data.detail || 'unknown error'), 'error', 4500);
+        showToast(szT('playlist_failed') + ': ' + (data.detail || szT('unknown_error')), 'error', 4500);
       }
     } catch (e) {
       debugLog(e);
-      showToast('Could not reach the engine. Is it running?', 'error', 4500);
+      showToast(szT('engine_reach_failed'), 'error', 4500);
     }
   }
 
@@ -2583,15 +2583,15 @@ ${isComplete && d.path ? `
     document.getElementById('plRefreshBtn')?.addEventListener('click', async () => {
       if (!currentPlaylistId) return;
       const countEl = document.getElementById('playlistHeroCount');
-      if (countEl) countEl.textContent = 'Re-resolving…';
+      if (countEl) countEl.textContent = szT('reresolving');
       const info = await fetchPlaylistInfo(currentPlaylistId, true);
       if (!info) {
-        if (countEl) countEl.textContent = 'Could not resolve — is the engine running?';
+        if (countEl) countEl.textContent = szT('resolve_failed2');
         return;
       }
       const titleEl = document.getElementById('playlistHeroTitle');
       if (titleEl) titleEl.textContent = info.title;
-      if (countEl) countEl.textContent = `${info.count} videos`;
+      if (countEl) countEl.textContent = `${info.count} ${szT('videos_count')}`;
       renderPlQuality();
     });
   }
@@ -2695,7 +2695,7 @@ ${isComplete && d.path ? `
     list.querySelectorAll('[data-batch-cancel]').forEach(el =>
       el.addEventListener('click', async () => {
         // Cancelling a whole batch deserves a confirmation.
-        const ok = await showConfirmDialog('Cancel this playlist batch?\nThe current video stops and the rest are skipped.', 'Cancel batch', 'Keep going');
+        const ok = await showConfirmDialog(szT('cancel_batch_q'), szT('cancel_batch'), szT('keep_going'));
         if (!ok) return;
         apiFetch(`/playlist/batches/${el.dataset.batchCancel}/cancel`, { method: 'POST' })
           .then(refresh).catch(() => {});
@@ -2705,7 +2705,7 @@ ${isComplete && d.path ? `
       el.addEventListener('click', () => {
         apiFetch(`/playlist/batches/${el.dataset.batchPause}/pause`, { method: 'POST' })
           .then(refresh).catch(() => {});
-        showToast('Pausing after the current video…', '', 2500);
+        showToast(szT('pausing_after'), '', 2500);
       })
     );
     list.querySelectorAll('[data-batch-resume]').forEach(el =>
@@ -2735,20 +2735,20 @@ ${isComplete && d.path ? `
     const cols = isVideo
       ? [
         { key: 'id', label: 'ID' },
-        { key: 'quality', label: 'Quality' },
-        { key: 'fps', label: 'FPS' },
-        { key: 'hasAudio', label: 'Audio' },
-        { key: 'codec', label: 'Codec' },
-        { key: 'size', label: 'Size' },
-        { key: 'container', label: 'Container' },
+        { key: 'quality', label: szT('col_quality') },
+        { key: 'fps', label: szT('col_fps') },
+        { key: 'hasAudio', label: szT('col_audio') },
+        { key: 'codec', label: szT('col_codec') },
+        { key: 'size', label: szT('col_size') },
+        { key: 'container', label: szT('col_container') },
         { key: '', label: '' }
       ]
       : [
         { key: 'id', label: 'ID' },
-        { key: 'quality', label: 'Quality' },
-        { key: 'codec', label: 'Codec' },
-        { key: 'size', label: 'Size' },
-        { key: 'container', label: 'Container' },
+        { key: 'quality', label: szT('col_quality') },
+        { key: 'codec', label: szT('col_codec') },
+        { key: 'size', label: szT('col_size') },
+        { key: 'container', label: szT('col_container') },
         { key: '', label: '' }
       ];
 
@@ -2843,7 +2843,7 @@ ${isComplete && d.path ? `
       const fpsDisplay = isVideo ? (f.fps ? f.fps + 'fps' : '-') : '';
 
       const hasAudioBadge = isVideo ? (f.has_audio
-        ? '<span class="badge badge-audio">🎵 Merged</span>'
+        ? `<span class="badge badge-audio">${szT('merged_badge')}</span>`
         : `<select class="audio-select" data-videoid="${videoId}" data-videofid="${f.format_id}" data-videosize="${f.filesize || 0}">
            </select>`)
         : '';
@@ -2883,8 +2883,8 @@ ${isComplete && d.path ? `
 
           if (checkData.exists) {
             const proceed = await showConfirmDialog(
-              `File "${filename}" already exists!\n\nIt will be renamed to "${checkData.new_filename}" and re-downloaded.`,
-              'Download anyway', 'Cancel'
+              szT('file_exists_msg').replace('{name}', filename).replace('{new}', checkData.new_filename),
+              szT('download_anyway'), szT('cancel')
             );
             if (!proceed) return;
           }
@@ -2909,15 +2909,15 @@ ${isComplete && d.path ? `
             if (response?.engineOffline) {
               setEngineConnectivity(false, { notify: true });
             } else {
-              showToast('Could not start download. Please try again.', 'error', 4000);
+              showToast(szT('dl_start_failed'), 'error', 4000);
             }
             return;
           }
 
           if (response.status === 'already_exists') {
-            showToast('✅ Already downloaded!');
+            showToast(szT('already_downloaded'));
           } else if (response.renamed_old) {
-            showToast('⚠️ Previous file was renamed (e.g., _old1) and new download started.');
+            showToast(szT('renamed_old'));
 	          } else {
 	            btn.textContent = '✓';
 	            btn.style.background = 'var(--accent-success)';
@@ -2939,7 +2939,7 @@ ${isComplete && d.path ? `
       // First option: bestaudio keyword (display as "best audio")
       const bestOption = document.createElement('option');
       bestOption.value = 'bestaudio';
-      bestOption.textContent = 'best audio';
+      bestOption.textContent = szT('best_audio');
       bestOption.dataset.size = sortedAudio[0]?.filesize || 0;
       select.appendChild(bestOption);
 
