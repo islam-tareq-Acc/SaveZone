@@ -49,6 +49,14 @@ def test_subtitle_settings_roundtrip_and_validation(env):
         assert c.post("/settings/subtitles", json={"enabled": False}).status_code == 401
 
 
+def test_windows_picker_forces_foreground():
+    ps = server._WIN_PICKER_PS
+    for needle in ("TopMost", "CenterScreen", "SetForegroundWindow",
+                   "AttachThreadInput", "AllowSetForegroundWindow", "ForceForeground"):
+        assert needle in ps, needle
+    assert "Point(-2000, -2000)" not in ps
+
+
 def test_pick_folder_ok_unicode_and_persisted(env, monkeypatch):
     target = env / "فيديوهات جديدة"
     picker(monkeypatch, f"import sys; sys.stdout.buffer.write({str(target)!r}.encode('utf-8'))")
