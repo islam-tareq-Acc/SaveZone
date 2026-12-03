@@ -379,7 +379,7 @@ async def ping():
     ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.9.5-windows", "ytdlp_version": ytdlp_ver}
+            "version": "1.9.9-windows", "ytdlp_version": ytdlp_ver}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -732,13 +732,40 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$u32def = @'
+using System;
+using System.Runtime.InteropServices;
+public static class U32 {
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(System.IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(System.IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int dwProcessId);
+  [DllImport("user32.dll")] static extern System.IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public static void ForceForeground(System.IntPtr h) {
+    AllowSetForegroundWindow(-1);
+    System.IntPtr fore = GetForegroundWindow();
+    uint proc;
+    uint foreThread = fore == System.IntPtr.Zero ? 0 : GetWindowThreadProcessId(fore, out proc);
+    uint cur = GetCurrentThreadId();
+    bool attached = foreThread != 0 && foreThread != cur && AttachThreadInput(cur, foreThread, true);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    if (attached) AttachThreadInput(cur, foreThread, false);
+  }
+}
+'@
+Add-Type -TypeDefinition $u32def
 $owner = New-Object System.Windows.Forms.Form
 $owner.TopMost = $true
 $owner.ShowInTaskbar = $false
-$owner.StartPosition = 'Manual'
-$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
+$owner.FormBorderStyle = 'None'
+$owner.StartPosition = 'CenterScreen'
 $owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.Opacity = 0
 $owner.Show()
+[U32]::ForceForeground($owner.Handle)
 $owner.Activate()
 $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
 $dlg.Description = 'Choose the folder where SaveZone saves downloads'
@@ -747,6 +774,7 @@ $start = $env:SAVEZONE_PICK_INITIAL
 if ($start -and (Test-Path -LiteralPath $start)) { $dlg.SelectedPath = $start }
 if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }
 $owner.Close()
+$owner.Dispose()
 """
 
 _TK_PICKER_PY = (
