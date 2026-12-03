@@ -198,9 +198,16 @@
   transform: translate(-50%, -50%) scale(0);
   transition: transform var(--ytap-transition-fast);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-  left: 0%;
+  inset-inline-start: 0%;
   pointer-events: none;
 }
+
+[dir="rtl"] .volume-slider-sm {
+  background: linear-gradient(to left, var(--ytap-accent) var(--vol-percent), rgba(255, 255, 255, 0.06) var(--vol-percent));
+}
+
+[dir="rtl"] .progress-thumb { transform: translate(50%, -50%) scale(0); }
+[dir="rtl"] .player-progress:hover .progress-thumb { transform: translate(50%, -50%) scale(1); }
 
 .player-progress:hover .progress-thumb {
   transform: translate(-50%, -50%) scale(1);
