@@ -7,12 +7,10 @@ echo ============================================================
 echo.
 set "PYOK="
 py -3 -c "import sys; sys.exit(0 if sys.version_info>=(3,10) else 1)" >nul 2>&1 && set "PYOK=1"
-rem The probe is a labelled block: cmd applies "&&" outside an "if", so the
-rem one-line form could set PYOK even when python is missing.
-if defined PYOK goto :sz_py_checked
-python -c "import sys; sys.exit(0 if sys.version_info>=(3,10) else 1)" >nul 2>&1
-if not errorlevel 1 set "PYOK=1"
-:sz_py_checked
+rem Two plain lines: cmd applies "&&" outside an "if", so the one-line form
+rem could set PYOK even when python is missing. No labels, no parentheses.
+if not defined PYOK python -c "import sys; sys.exit(0 if sys.version_info>=(3,10) else 1)" >nul 2>&1
+if not defined PYOK if not errorlevel 1 set "PYOK=1"
 if not defined PYOK (
   echo Python 3.10 or newer was not found.
   echo Install 64-bit Python from https://www.python.org/downloads/
