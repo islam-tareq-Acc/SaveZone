@@ -1629,6 +1629,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const err = await res.json();
           if (err && err.detail) detail = String(err.detail).slice(0, 300);
         } catch (e) { }
+        if (detail === 'ADULT_BLOCKED') detail = szT('err_link_adult');
         if (res.status === 404 && /^Not Found/i.test(detail)) {
           // The running engine predates link downloads (old process still up).
           // Point him at the fix instead of showing FastAPI's bare "Not Found".
@@ -1999,6 +2000,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!response || response.success === false) {
             if (response?.engineOffline) {
               setEngineConnectivity(false, { notify: true });
+            } else if (response?.error === 'ADULT_BLOCKED') {
+              showToast(szT('err_link_adult'), 'error', 4500);
             } else {
               showToast(szT('dl_start_failed'), 'error', 4000);
             }
@@ -2908,6 +2911,8 @@ ${isComplete && d.path ? `
           if (!response || response.success === false) {
             if (response?.engineOffline) {
               setEngineConnectivity(false, { notify: true });
+            } else if (response?.error === 'ADULT_BLOCKED') {
+              showToast(szT('err_link_adult'), 'error', 4500);
             } else {
               showToast(szT('dl_start_failed'), 'error', 4000);
             }
