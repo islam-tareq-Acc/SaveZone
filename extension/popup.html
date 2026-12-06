@@ -170,15 +170,15 @@
           <button id="playlistDownloadBtn" style="display:none; width:100%; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:6px 8px; font-size:10px; cursor:pointer; margin-bottom:6px;" data-i18n="dl_full_playlist">🎼 Download full playlist — pick quality</button>
           <div class="dl-basic-subtabs" id="dlBasicSubtabs">
             <button class="dl-basic-subtab active" id="dlBasicTabVideo" data-i18n="video_plain">📹 Video</button>
-            <button class="dl-basic-subtab" id="dlBasicTabAudio">🎵 Audio</button>
+            <button class="dl-basic-subtab" id="dlBasicTabAudio" data-i18n="audio">🎵 Audio</button>
           </div>
           <div id="dlBasicVideoFormats" class="download-formats"></div>
           <div id="dlBasicAudioFormats" class="download-formats" style="display: none;"></div>
         </div>
         <div id="dlAdvancedContent" style="display: none;">
           <div class="dl-adv-subtabs">
-            <button class="dl-adv-subtab active" id="dlAdvTabVideo">📹 Video</button>
-            <button class="dl-adv-subtab" id="dlAdvTabAudio">🎵 Audio</button>
+            <button class="dl-adv-subtab active" id="dlAdvTabVideo" data-i18n="video_plain">📹 Video</button>
+            <button class="dl-adv-subtab" id="dlAdvTabAudio" data-i18n="audio">🎵 Audio</button>
           </div>
           <div class="dl-adv-table-wrapper">
             <table class="dl-adv-table">
@@ -309,7 +309,7 @@
         <input type="text" id="savePathInput" spellcheck="false" placeholder="/home/you/Downloads"
           style="width:100%; box-sizing:border-box; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 8px; font-size:10px; font-family:monospace;">
         <div style="display:flex; gap:6px; justify-content:flex-end;">
-          <button id="savePathCancelBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
+          <button id="savePathCancelBtn" data-i18n="cancel" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
           <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;" data-i18n="save">Save</button>
         </div>
       </div>
