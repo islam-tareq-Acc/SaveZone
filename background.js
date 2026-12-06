@@ -272,6 +272,54 @@ async function getOtherActiveTabs(currentTabId) {
   return otherTabs;
 }
 
+function trackedPlayerTabId() {
+  let best = null;
+  for (const [tabId, info] of activeAudioTabs.entries()) {
+    const candidate = { tabId, isPlaying: !!(info && info.isPlaying), updatedAt: (info && info.updatedAt) || 0 };
+    if (!best) { best = candidate; continue; }
+    if (candidate.isPlaying !== best.isPlaying) {
+      if (candidate.isPlaying) best = candidate;
+      continue;
+    }
+    if (candidate.updatedAt > best.updatedAt) best = candidate;
+  }
+  return best ? best.tabId : null;
+}
+
+// The popup can only reach the content script of the tab it was opened on.
+// Opened on any other site it has no such tab, while the player keeps running
+// in its own YouTube tab, so transport commands (volume, speed, play/pause,
+// skip, seek) come here and get delivered to the tab that is playing.
+async function forwardPlayerCommand(payload) {
+  if (!payload || typeof payload.type !== 'string') return 0;
+  await pruneActiveAudioTabs();
+  const targets = new Set();
+  if (payload.type === 'VOLUME' || payload.type === 'SET_SPEED') {
+    // Preferences: every tab that plays with the extension should follow.
+    for (const tabId of activeAudioTabs.keys()) targets.add(tabId);
+  }
+  const main = trackedPlayerTabId();
+  if (main !== null) targets.add(main);
+  if (targets.size === 0) {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (active && active.url && active.url.includes('youtube.com')) targets.add(active.id);
+  }
+  if (targets.size === 0) {
+    const tabs = await chrome.tabs.query({ url: '*://*.youtube.com/*' });
+    for (const tab of tabs || []) targets.add(tab.id);
+  }
+  let sent = 0;
+  for (const tabId of targets) {
+    try {
+      await chrome.tabs.sendMessage(tabId, payload);
+      sent += 1;
+    } catch (error) {
+      // the tab closed between the lookup and the send
+    }
+  }
+  return sent;
+}
+
 async function pauseOtherTrackedTabs(exceptTabId) {
   await pruneActiveAudioTabs();
 
@@ -322,6 +370,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     setLastActiveSessionTab(tabId).catch(() => {});
     sendResponse({ success: true });
+  }
+
+  else if (message.type === 'PLAYER_COMMAND') {
+    forwardPlayerCommand(message.payload)
+      .then((sent) => sendResponse({ success: true, sent }))
+      .catch(() => sendResponse({ success: false, sent: 0 }));
+    return true;
   }
 
   else if (message.type === 'UNREGISTER_AUDIO_TAB') {
