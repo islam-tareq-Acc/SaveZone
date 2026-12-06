@@ -206,6 +206,7 @@
     restricted: 'Feature restricted to YouTube video pages.',
     // dynamic (popup.js via szT)
     err_link_unsupported: 'This link is not supported.',
+    err_link_adult: 'Adult sites are blocked in SaveZone.',
     err_no_formats: 'No downloadable formats found for this link.',
     err_read_link: 'Could not read this link.',
     err_paste_first: 'Paste a link first.',
@@ -409,6 +410,7 @@
     got_it: 'فهمت',
     restricted: 'الميزة متاحة فقط في صفحات فيديو يوتيوب.',
     err_link_unsupported: 'هذا الرابط غير مدعوم.',
+    err_link_adult: 'المواقع الإباحية محظورة في SaveZone.',
     err_no_formats: 'لا توجد صيغ قابلة للتحميل لهذا الرابط.',
     err_read_link: 'تعذّرت قراءة هذا الرابط.',
     err_paste_first: 'الصق رابطًا أولًا.',
