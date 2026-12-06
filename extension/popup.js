@@ -579,8 +579,12 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((data) => {
       const el = document.getElementById('engineVersionLabel');
       if (el && data && data.version) {
-        el.textContent = `${szT('engine_word')} ${data.version}`
-          + (data.ytdlp_version ? ` · yt-dlp ${data.ytdlp_version}` : '');
+        // <bdi> keeps the Latin version run in order inside the Arabic line.
+        el.textContent = szT('engine_word') + ' ';
+        const bdi = document.createElement('bdi');
+        bdi.textContent = String(data.version)
+          + (data.ytdlp_version ? ' · yt-dlp ' + String(data.ytdlp_version) : '');
+        el.appendChild(bdi);
       }
     })
     .catch(() => { });
