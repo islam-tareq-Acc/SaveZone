@@ -4,7 +4,11 @@ The block lives in the engine, so the popup cannot skip it. Two layers are
 covered here: the URL itself (domains, host keywords, subdomains, redirects)
 and what yt-dlp reports about the media (age_limit / adult extractor).
 """
+import re
+from pathlib import Path
+
 import pytest
+import yt_dlp
 from fastapi.testclient import TestClient
 
 import server
@@ -200,3 +204,69 @@ def test_clean_link_still_works(env, monkeypatch):
         r = c.get("/link/formats", params={"url": "https://clips.example.com/watch/abc"}, headers=AUTH)
     assert r.status_code == 200
     assert r.json()["title"] == "Example Clip"
+
+
+# ---- layer 2b: the page URL yt-dlp ended up at ------------------------------
+# A short link whose redirect cannot be resolved here is followed by yt-dlp
+# itself, which then reports the real page as webpage_url / original_url.
+
+GENERIC_ADULT_INFO = {
+    "id": "x",
+    "title": "Clip",
+    "ext": "mp4",
+    "extractor_key": "Generic",
+    "webpage_url": "https://www.pornhub.com/view_video.php?viewkey=abc",
+    "original_url": "https://sho.rt/abc",
+    "formats": GOOD_INFO["formats"],
+}
+
+
+def test_generic_result_with_adult_webpage_url_is_adult():
+    assert server.is_adult_result(GENERIC_ADULT_INFO) is True
+
+
+def test_generic_result_with_adult_original_url_is_adult():
+    info = dict(GENERIC_ADULT_INFO, webpage_url="https://example.com/watch",
+                original_url="https://www.xvideos.com/video123/x")
+    assert server.is_adult_result(info) is True
+
+
+def test_clean_result_is_not_adult():
+    info = dict(GOOD_INFO, webpage_url="https://example.com/watch",
+                original_url="https://example.com/watch")
+    assert server.is_adult_result(info) is False
+
+
+def test_playlist_entries_checked_on_result_too():
+    info = {"_type": "playlist", "entries": [GENERIC_ADULT_INFO]}
+    assert server.is_adult_result(info) is True
+
+
+def test_match_filter_blocks_adult_webpage_url():
+    with pytest.raises(yt_dlp.utils.DownloadError):
+        server.adult_match_filter(GENERIC_ADULT_INFO)
+
+
+def test_link_formats_blocks_generic_result_with_adult_url(env, monkeypatch):
+    monkeypatch.setattr(server, "extract_link_info", lambda url: dict(GENERIC_ADULT_INFO))
+    client = TestClient(server.app)
+    r = client.get("/link/formats", params={"url": "https://example.com/watch"}, headers=AUTH)
+    assert r.status_code == 403
+    assert r.json()["detail"] == server.ADULT_BLOCKED
+
+
+def test_block_code_never_reaches_the_popup_as_an_error_text():
+    text = server.public_download_error(Exception("ERROR: " + server.ADULT_BLOCKED))
+    assert server.ADULT_BLOCKED not in text
+    assert "try again" in text.lower()
+    assert server.public_download_error(Exception("timed out")) == "timed out"
+
+
+def test_user_facing_block_text_does_not_name_adult_sites():
+    src = (Path(__file__).resolve().parents[1] / "i18n.js").read_text(encoding="utf-8")
+    texts = re.findall(r"err_link_adult: '([^']*)'", src)
+    assert len(texts) == 2
+    for text in texts:
+        low = text.lower()
+        for word in ("adult", "porn", "إباحي", "اباحي"):
+            assert word not in low, text
