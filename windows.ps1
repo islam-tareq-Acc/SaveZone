@@ -94,13 +94,37 @@ function Test-Runtime {
     } catch { return $false }
 }
 
+function Test-VenvPip {
+    if (-not (Test-Path -LiteralPath $Python)) { return $false }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Python -m pip --version 2>&1 | Out-Null } catch { }
+    $ErrorActionPreference = $prev
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Setup-Runtime {
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+    # A half-made or pip-less environment (interrupted setup, or a Python without ensurepip) is rebuilt, not reused.
+    if ((Test-Path -LiteralPath $Python) -and -not (Test-VenvPip)) {
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & $Python -m ensurepip --upgrade --default-pip 2>&1 | Out-Null } catch { }
+        $ErrorActionPreference = $prev
+        if (-not (Test-VenvPip)) {
+            Write-Host 'The existing Python environment has no pip. Rebuilding it.'
+            Remove-Item -LiteralPath $VenvDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
     if (-not (Test-Path -LiteralPath $Python)) {
         $base = Find-BasePython
         Write-Host ('Creating an isolated Python environment using: ' + $base)
         & $base -m venv $VenvDir
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python environment. Repair your Python installation and try again.' }
+        if (-not (Test-VenvPip)) {
+            & $Python -m ensurepip --upgrade --default-pip
+            if (-not (Test-VenvPip)) { throw 'This Python has no pip (ensurepip is missing). Install Python 3.11+ from python.org (full installer, keep "pip" ticked), not the Microsoft Store version, then run SETUP_Windows.cmd again.' }
+        }
     }
     Write-Host 'Installing the locked engine dependencies. Internet is required on first setup.'
     & $Python -m pip install --disable-pip-version-check --require-hashes -r $Requirements
