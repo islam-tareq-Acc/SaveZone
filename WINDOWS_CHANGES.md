@@ -1,3 +1,10 @@
+# Volume and transport buttons from another tab 1.9.12, 7 December 2026
+
+- User report (Telegram 70611769, screenshot): with a different site open in the browser (edraak.org), the volume slider in the SaveZone popup did nothing; he had to switch to the YouTube tab first.
+- Cause: the popup only ever talked to the tab it was opened on. Volume, speed and the toggle went through sendToActiveTab(), which quietly dropped the message unless the active tab was YouTube, and play/pause, skip, seek and the player toggle messaged that tab directly, where no content script exists on another site.
+- Fix: a new sendToPlayer() keeps the direct path when the popup is open on YouTube and otherwise hands the command to the background (PLAYER_COMMAND). The background already tracks every tab that is playing (activeAudioTabs) and now delivers the command there: volume and speed to every tracked player tab (they are saved preferences), the rest to the tab that is playing, with the active YouTube tab and then any open YouTube tab as fallbacks. Junk payloads are ignored instead of broadcast.
+- Verification: 279 pytest tests pass (1 new, running the new tests/test_player_routing.js under pytest), the 5 node suites pass, the extension rebuilds cleanly. NOT tested: real Windows or Brave, and no real YouTube playback - the routing is verified against a stubbed chrome API only.
+
 # Redirect-proof adult block, plain error text and small fixes 1.9.11, 7 December 2026
 
 - Adult block, second layer (user request, Telegram 70512571): a short link whose redirect the engine cannot follow (unreachable or slow shortener, JavaScript or meta-refresh hop) used to reach yt-dlp unresolved, and yt-dlp followed it itself. The check now also runs on the page URL yt-dlp reports (webpage_url / original_url) with the same host rules, in /link/formats and in the download match_filter, so an adult result is refused even when the extractor is the generic one. The internal 403 code is still ADULT_BLOCKED.
