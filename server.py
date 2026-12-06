@@ -44,6 +44,10 @@ class PlaylistStartRequest(BaseModel):
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 API_AUTH_TOKEN = "savezone-local-2026"
 
+# One source for the engine version: /ping reports it and the tests compare it
+# with manifest.json, so a release bump is this line plus the two manifests.
+ENGINE_VERSION = "1.9.11"
+
 # Resolved stream URLs are cached so /stream followed by /audio doesn't
 # extract the same video twice. googlevideo URLs live ~6h; refresh hourly.
 STREAM_URL_TTL_SECONDS = 3600
@@ -340,6 +344,38 @@ def is_adult_info(info: object) -> bool:
     return False
 
 
+def is_adult_result(info: object) -> bool:
+    """Adult check on what yt-dlp returned, not only on the URL we were given.
+
+    The page URL matters: when a short link's redirect cannot be resolved here
+    (unreachable hop, JavaScript or meta refresh), yt-dlp follows it itself and
+    reports the real page as webpage_url/original_url. Without this check such
+    a link would reach the adult site through the generic extractor.
+    """
+    if is_adult_info(info):
+        return True
+    if not isinstance(info, dict):
+        return False
+    for field in ("webpage_url", "original_url"):
+        value = info.get(field)
+        if isinstance(value, str) and value and is_adult_url(value):
+            return True
+    entries = info.get("entries")
+    if isinstance(entries, (list, tuple)):
+        for entry in entries:
+            if isinstance(entry, dict) and is_adult_result(entry):
+                return True
+    return False
+
+
+def public_download_error(exc: Exception) -> str:
+    """Error text for the popup: an internal block code must never show up."""
+    text = str(exc)
+    if ADULT_BLOCKED in text:
+        return "Download failed. Please try again."
+    return text
+
+
 def ensure_link_allowed(url: str) -> None:
     if is_adult_url(url):
         raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
@@ -347,7 +383,7 @@ def ensure_link_allowed(url: str) -> None:
 
 def adult_match_filter(info_dict, *, incomplete: bool = False):
     """yt-dlp match_filter: refuse adult media during the download itself."""
-    if is_adult_info(info_dict):
+    if is_adult_result(info_dict):
         raise yt_dlp.utils.DownloadError(ADULT_BLOCKED)
     return None
 
@@ -496,7 +532,7 @@ async def ping():
     ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.9.10-windows", "ytdlp_version": ytdlp_ver}
+            "version": f"{ENGINE_VERSION}-windows", "ytdlp_version": ytdlp_ver}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -1444,14 +1480,14 @@ def run_single_download(
                 ACTIVE_DOWNLOADS[dl_id].update(
                     {
                         "state": "error",
-                        "error": str(exc),
+                        "error": public_download_error(exc),
                         "completedTime": time.time(),
                     }
                 )
     except Exception as exc:
         with _downloads_lock:
             ACTIVE_DOWNLOADS[dl_id].update(
-                {"state": "error", "error": str(exc), "completedTime": time.time()}
+                {"state": "error", "error": public_download_error(exc), "completedTime": time.time()}
             )
     finally:
         with _downloads_lock:
@@ -1490,7 +1526,7 @@ def get_link_formats(
         detail = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or "Could not read this link"
         raise HTTPException(status_code=400, detail=detail[:400])
 
-    if is_adult_info(info):
+    if is_adult_result(info):
         raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
 
     if info is None:
@@ -2005,14 +2041,14 @@ async def resume_download(
                     ACTIVE_DOWNLOADS[dl_id].update(
                         {
                             "state": "error",
-                            "error": str(exc),
+                            "error": public_download_error(exc),
                             "completedTime": time.time(),
                         }
                     )
         except Exception as exc:
             with _downloads_lock:
                 ACTIVE_DOWNLOADS[dl_id].update(
-                    {"state": "error", "error": str(exc), "completedTime": time.time()}
+                    {"state": "error", "error": public_download_error(exc), "completedTime": time.time()}
                 )
         finally:
             with _downloads_lock:
