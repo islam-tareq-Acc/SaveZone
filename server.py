@@ -235,6 +235,123 @@ def sanitize_link_url(url: str) -> str:
     return url
 
 
+# ---- Adult-site block for the link downloader -------------------------------
+# /link/formats and /link/start hand any URL to yt-dlp, which will happily read
+# adult sites. The block lives here, in the engine, so the popup (or a message
+# from a page) cannot skip it. Two layers: the URL itself, and what yt-dlp
+# reports about the media (age limit or a known adult extractor).
+ADULT_BLOCKED = "ADULT_BLOCKED"
+
+ADULT_DOMAINS = frozenset("""
+4tube.com alphaporno.com anysex.com ashemaletube.com beeg.com bongacams.com
+brazzers.com cam4.com chaturbate.com drtuber.com e-hentai.org empflix.com
+eporner.com erome.com fansly.com fakehub.com gotporn.com hanime.tv hclips.com
+hdzog.com hdzog.tube hellporno.com hitomi.la hotmovs.com hotmovs.tube
+hqporner.com inporn.com javhd.com jerkmate.com livejasmin.com lovehomeporn.com
+manyvids.com missav.com motherless.com moviefap.com myfreecams.com netfapx.com
+nhentai.net nubiles-porn.com nudevista.com nuvid.com onlyfans.com porn.com
+pornbox.com pornerbros.com pornflip.com pornhub.com pornhub.net pornhub.org
+pornhubpremium.com pornhubpremium.net pornhubpremium.org pornone.com
+pornotube.com pornovoisines.com pornoxo.com porntop.com porntrex.com
+porntube.com privatehomeclips.com realitykings.com redtube.com rule34.xxx
+sexu.com slutload.com smutty.com spankbang.com stripchat.com sunporno.com
+thisvid.com thumbzilla.com tnaflix.com tubegalore.com tubepornclassic.com
+txxx.com txxx.tube upornia.com vjav.com xhamster.com xhamster.desi
+xhamster.one xhday.com xhms.pro xhvid.com xnxx.com xozilla.com
+xvideos.com xvideos.es xxxymovies.com youjizz.com youporn.com zenporn.com
+""".split())
+
+# Whole host labels only: "sex.com" is blocked, "sussex.ac.uk" is not.
+ADULT_LABELS = frozenset({
+    "sex", "porn", "porno", "xxx", "hentai", "nsfw", "adult", "camsex", "sexcam",
+})
+
+# Substrings that are adult brands on their own. Kept away from words that show
+# up in innocent hosts ("sex" inside sussex/essex, "tube" inside youtube).
+ADULT_HOST_TOKENS = (
+    "porn", "xxx", "hentai", "xnxx", "xvideos", "xhamster", "spankbang",
+    "onlyfans", "chaturbate", "stripchat", "bongacams", "cam4", "brazzers",
+    "realitykings", "bangbros", "manyvids", "fansly", "erome", "motherless",
+    "hclips", "hdzog", "upornia", "vjav", "porntrex", "drtuber", "gotporn",
+    "sunporno", "beeg", "tnaflix", "empflix", "moviefap", "thumbzilla",
+    "youjizz", "eporner", "redtube", "youporn", "nuvid", "nudevista",
+    "xozilla", "netfapx", "ashemaletube", "jerkmate", "myfreecams",
+    "livejasmin", "missav", "nhentai", "hanime", "rule34", "hqporner",
+    "thisvid", "tubegalore", "smutty", "pornone",
+)
+
+# yt-dlp extractor keys (lowercased) that are adult sites.
+ADULT_EXTRACTORS = frozenset({
+    "4tube", "alphaporno", "beeg", "bongacams", "cam4", "chaturbate",
+    "drtuber", "empflix", "eporner", "hellporno", "lovehomeporn", "manyvids",
+    "motherless", "moviefap", "nubilesporn", "nuvid", "pornflip", "pornhub",
+    "pornhubpagedvideolist", "pornhubplaylist", "pornhubuser",
+    "pornhubuservideosupload", "porntop", "porntube", "pornbox", "pornerbros",
+    "pornovoisines", "pornoxo", "pornotube", "redtube", "sexu", "slutload",
+    "spankbang", "spankbangplaylist", "stripchat", "sunporno", "tnaflix",
+    "tnaflixnetworkembed", "txxx", "xhamster", "xhamsterembed", "xhamsteruser",
+    "xnxx", "xvideos", "xxxymovies", "youjizz", "youporn", "zenporn",
+})
+
+
+def host_of(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").strip(".").lower()
+    except ValueError:
+        return ""
+
+
+def is_adult_url(url: str) -> bool:
+    """True when a link points at a known adult site or adult host name."""
+    host = host_of(url)
+    if not host:
+        return False
+    if host in ADULT_DOMAINS:
+        return True
+    for domain in ADULT_DOMAINS:
+        if host.endswith("." + domain):
+            return True
+    for label in host.split("."):
+        if label in ADULT_LABELS:
+            return True
+        if any(token in label for token in ADULT_HOST_TOKENS):
+            return True
+    return False
+
+
+def is_adult_info(info: object) -> bool:
+    """True when yt-dlp reports adult media (age limit or adult extractor)."""
+    if not isinstance(info, dict):
+        return False
+    try:
+        if int(info.get("age_limit") or 0) >= 18:
+            return True
+    except (TypeError, ValueError):
+        pass
+    for field in ("extractor_key", "extractor"):
+        name = str(info.get(field) or "").strip().lower()
+        if name and name in ADULT_EXTRACTORS:
+            return True
+    entries = info.get("entries")
+    if isinstance(entries, (list, tuple)):
+        for entry in entries:
+            if is_adult_info(entry):
+                return True
+    return False
+
+
+def ensure_link_allowed(url: str) -> None:
+    if is_adult_url(url):
+        raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
+
+
+def adult_match_filter(info_dict, *, incomplete: bool = False):
+    """yt-dlp match_filter: refuse adult media during the download itself."""
+    if is_adult_info(info_dict):
+        raise yt_dlp.utils.DownloadError(ADULT_BLOCKED)
+    return None
+
+
 def link_key_for_url(url: str) -> str:
     """Stable synthetic key for a link download (video_id slot)."""
     import hashlib
@@ -379,7 +496,7 @@ async def ping():
     ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": "1.9.9-windows", "ytdlp_version": ytdlp_ver}
+            "version": "1.9.10-windows", "ytdlp_version": ytdlp_ver}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -1228,6 +1345,10 @@ def run_single_download(
         if safe_filename:
             base, _ext = os.path.splitext(safe_filename)
             opts["outtmpl"] = str(out_dir / f"{base}.%(ext)s")
+        if source_url:
+            # Link downloads: refuse adult media at extraction time too, so a
+            # mirror or a redirect that slips past the URL check still fails.
+            opts["match_filter"] = adult_match_filter
         # Only the YouTube fallback path needs audio extraction.
         if fmt == "18" and mode == "audio" and not source_url:
             opts["postprocessors"] = [
@@ -1265,6 +1386,8 @@ def run_single_download(
                 except ValueError:
                     raise  # user halted — do not retry
                 except Exception as exc:
+                    if ADULT_BLOCKED in str(exc):
+                        raise  # blocked on purpose — retrying cannot help
                     last_error = exc
                     with _downloads_lock:
                         entry = ACTIVE_DOWNLOADS.get(dl_id)
@@ -1356,13 +1479,19 @@ def get_link_formats(
 ):
     """Format listing for any yt-dlp-supported link (not only YouTube)."""
     require_auth(x_savezone_auth)
-    url = resolve_link_url(sanitize_link_url(url))
+    url = sanitize_link_url(url)
+    ensure_link_allowed(url)
+    url = resolve_link_url(url)
+    ensure_link_allowed(url)
 
     try:
         info = extract_link_info(url)
     except Exception as exc:
         detail = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or "Could not read this link"
         raise HTTPException(status_code=400, detail=detail[:400])
+
+    if is_adult_info(info):
+        raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
 
     if info is None:
         raise HTTPException(status_code=400, detail="Could not read this link")
@@ -1390,7 +1519,10 @@ async def start_link_download(
 ):
     """Start a download for any yt-dlp-supported link."""
     require_auth(x_savezone_auth)
-    url = resolve_link_url(sanitize_link_url(url))
+    url = sanitize_link_url(url)
+    ensure_link_allowed(url)
+    url = resolve_link_url(url)
+    ensure_link_allowed(url)
     safe_filename = ensure_basename_filename(filename) if filename else None
 
     key = link_key_for_url(url)
