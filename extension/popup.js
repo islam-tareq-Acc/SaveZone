@@ -130,6 +130,18 @@ function safeSend(msg) {
   try { chrome.runtime.sendMessage(msg); } catch (e) { /* context invalidated */ }
 }
 
+// Transport commands go to the playing tab, not the tab the popup happens to
+// be open on: opened on another site there is no content script to talk to, and
+// the background knows which tab is actually playing.
+async function sendToPlayer(msg) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.url?.includes('youtube.com')) {
+    chrome.tabs.sendMessage(tab.id, msg).catch(() => { });
+    return;
+  }
+  chrome.runtime.sendMessage({ type: 'PLAYER_COMMAND', payload: msg }).catch(() => { });
+}
+
 async function sendToActiveTab(msg) {
   if (msg._skipTabCheck) {
     chrome.runtime.sendMessage(msg).catch(() => { });
@@ -763,7 +775,7 @@ document.addEventListener('DOMContentLoaded', () => {
   quickPlaybackSpeed?.addEventListener('change', () => {
     const val = quickPlaybackSpeed.value;
     setQuickPlaybackSpeedUI(val);
-    sendToActiveTab({ type: 'SET_SPEED', speed: parseFloat(val) });
+    sendToPlayer({ type: 'SET_SPEED', speed: parseFloat(val) });
   });
 
   // Overlay Style
@@ -787,7 +799,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       chrome.storage.local.set({ userVolume: vol });
-      sendToActiveTab({ type: 'VOLUME', volume: vol / 100 });
+      sendToPlayer({ type: 'VOLUME', volume: vol / 100 });
     });
   }
 
@@ -804,7 +816,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     chrome.storage.local.set({ userVolume: val });
-    sendToActiveTab({ type: 'VOLUME', volume: val / 100 });
+    sendToPlayer({ type: 'VOLUME', volume: val / 100 });
   });
 
   // Master toggle (Per-Tab Enable/Disable)
@@ -848,41 +860,30 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Play/pause
-  playPauseBtn.addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab) return;
-    chrome.tabs.sendMessage(tab.id, {
-      type: isPlaying ? 'PAUSE' : 'PLAY'
-    }).catch(() => { });
+  playPauseBtn.addEventListener('click', () => {
+    sendToPlayer({ type: isPlaying ? 'PAUSE' : 'PLAY' });
   });
 
   // Rewind / forward
-  rewindBtn?.addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab) return;
-    chrome.tabs.sendMessage(tab.id, { type: 'SKIP', delta: -10 }).catch(() => { });
+  rewindBtn?.addEventListener('click', () => {
+    sendToPlayer({ type: 'SKIP', delta: -10 });
   });
 
-  forwardBtn?.addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab) return;
-    chrome.tabs.sendMessage(tab.id, { type: 'SKIP', delta: 10 }).catch(() => { });
+  forwardBtn?.addEventListener('click', () => {
+    sendToPlayer({ type: 'SKIP', delta: 10 });
   });
 
   // Progress bar seeking
-  progressBar?.addEventListener('click', async (e) => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !currentAudioInfo) return;
+  progressBar?.addEventListener('click', (e) => {
+    if (!currentAudioInfo) return;
     const rect = progressBar.getBoundingClientRect();
     const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    chrome.tabs.sendMessage(tab.id, { type: 'SEEK', position: pos }).catch(() => { });
+    sendToPlayer({ type: 'SEEK', position: pos });
   });
 
   // Toggle player
-  togglePlayerBtn.addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab) return;
-    chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PLAYER' }).catch(() => { });
+  togglePlayerBtn.addEventListener('click', () => {
+    sendToPlayer({ type: 'TOGGLE_PLAYER' });
     const span = togglePlayerBtn.querySelector('span');
     if (span) {
       span.textContent = span.textContent === 'Show Player' ? 'Hide Player' : 'Show Player';
