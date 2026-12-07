@@ -46,7 +46,7 @@ API_AUTH_TOKEN = "savezone-local-2026"
 
 # One source for the engine version: /ping reports it and the tests compare it
 # with manifest.json, so a release bump is this line plus the two manifests.
-ENGINE_VERSION = "1.9.12"
+ENGINE_VERSION = "1.9.13"
 
 # Resolved stream URLs are cached so /stream followed by /audio doesn't
 # extract the same video twice. googlevideo URLs live ~6h; refresh hourly.
@@ -368,12 +368,51 @@ def is_adult_result(info: object) -> bool:
     return False
 
 
+# What the popup says for each class of yt-dlp failure. yt-dlp's own text is
+# English jargon wrapped in "ERROR: [extractor] id:" and the user was reading it
+# verbatim in the download list.
+DOWNLOAD_ERROR_HINTS = (
+    ("in your country", "This video is not available in your region."),
+    ("not available from your location", "This video is not available in your region."),
+    ("confirm your age", "This video is age-restricted and cannot be downloaded."),
+    ("age-restricted", "This video is age-restricted and cannot be downloaded."),
+    ("private video", "This video is private."),
+    ("members-only", "This video is for channel members only."),
+    ("this video is unavailable", "This video is unavailable."),
+    ("video unavailable", "This video is unavailable."),
+    ("requested format is not available", "This video does not offer that format. Pick another quality."),
+    ("no video formats found", "This video has no downloadable formats."),
+    ("no audio format found", "This video has no audio track to download."),
+    ("no space left on device", "The save folder is full. Free some space and try again."),
+    ("errno 28", "The save folder is full. Free some space and try again."),
+    ("permission denied", "SaveZone cannot write to the save folder. Choose another folder."),
+    ("errno 13", "SaveZone cannot write to the save folder. Choose another folder."),
+    ("file name too long", "The file name would be too long for Windows. Pick a shorter title."),
+    ("unsupported url", "This link is not supported."),
+    ("is not a valid url", "This link is not supported."),
+    ("unable to download webpage", "The site could not be reached. Check your connection and try again."),
+    ("failed to resolve", "The site could not be reached. Check your connection and try again."),
+    ("connection refused", "The site could not be reached. Check your connection and try again."),
+    ("timed out", "The site took too long to answer. Try again."),
+    ("http error 403", "The site refused the download (HTTP 403). Try again later."),
+    ("http error 429", "The site is limiting downloads right now (HTTP 429). Try again later."),
+)
+
+
 def public_download_error(exc: Exception) -> str:
-    """Error text for the popup: an internal block code must never show up."""
+    """Error text for the popup: plain English, never an internal block code."""
     text = str(exc)
     if ADULT_BLOCKED in text:
         return "Download failed. Please try again."
-    return text
+    lowered = text.lower()
+    for needle, message in DOWNLOAD_ERROR_HINTS:
+        if needle in lowered:
+            return message
+    cleaned = re.sub(r"\x1b\[[0-9;]*m", "", text).strip()
+    cleaned = re.sub(r"^ERROR:\s*", "", cleaned)
+    cleaned = re.sub(r"^\[[^\]]+\]\s*[^\s:]*:\s*", "", cleaned)
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:200] or "The download failed. Please try again."
 
 
 def ensure_link_allowed(url: str) -> None:
@@ -687,7 +726,7 @@ def get_formats(
             )
         return collect_and_dedupe_formats(info)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=public_download_error(exc))
 
 
 @app.get("/downloads/status")
@@ -2180,6 +2219,46 @@ def list_audio_languages(audio_formats: list) -> list:
     return sorted(best.values(), key=lambda item: (item["code"] is not None, item["code"] or ""))
 
 
+def _is_format_selection_error(exc: Exception) -> bool:
+    """True when yt-dlp failed while choosing a format, not reading the video."""
+    message = str(exc).lower()
+    return (
+        "requested format is not available" in message
+        or "requested format not available" in message
+        or "no video formats found" in message
+    )
+
+
+def _extract_info_for_stream(video_id: str) -> dict:
+    """Extract the metadata playback picks its format from.
+
+    Playback chooses its own format from ``info["formats"]`` (select_audio_format),
+    so yt-dlp must not select one: with a pinned android client some videos offer
+    only formats the default selector rejects, and yt-dlp then fails the whole
+    extraction with "Requested format is not available" before the format list is
+    ever seen. Asking for every format removes that failure; if a video still
+    trips format selection, the second attempt drops the client pinning.
+    """
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    last_error: Exception | None = None
+    for pin_android in (True, False):
+        opts = get_ydl_common_opts(pin_android=pin_android)
+        opts["format"] = "all"
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+                return ydl.extract_info(url, download=False)
+        except Exception as exc:  # noqa: BLE001 - re-raised unless it is a format error
+            last_error = exc
+            if not _is_format_selection_error(exc):
+                raise
+            logging.getLogger("uvicorn.error").warning(
+                "Format selection failed for %s (pin_android=%s), retrying: %s",
+                video_id, pin_android, str(exc)[:200],
+            )
+    assert last_error is not None
+    raise last_error
+
+
 def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
     """Resolve (with cache) the googlevideo URL for playback.
 
@@ -2192,10 +2271,7 @@ def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
         if cached and cached["expires"] > now:
             return cached
 
-    with yt_dlp.YoutubeDL(get_ydl_common_opts(pin_android=True)) as ydl:  # type: ignore[arg-type]
-        info = ydl.extract_info(
-            f"https://www.youtube.com/watch?v={video_id}", download=False
-        )
+    info = _extract_info_for_stream(video_id)
     chosen, _ = select_audio_format(info, format_id)
     if not chosen:
         raise HTTPException(
@@ -2213,6 +2289,24 @@ def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
     return entry
 
 
+def _relay_upstream(upstream, chunk_size: int = 65536):
+    """Relay the CDN response to the browser and close it when the browser stops.
+
+    Starlette closes this generator when the client disconnects (tab closed,
+    element destroyed, seek, page reload), so the engine stops pulling from the
+    CDN as soon as nothing is listening; the stream is request-scoped and is
+    never left running behind a new player.
+    """
+    try:
+        while True:
+            chunk = upstream.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        upstream.close()
+
+
 @app.get("/stream/{video_id}")
 def get_stream(
     request: Request,
@@ -2225,10 +2319,7 @@ def get_stream(
     video_id = sanitize_video_id(video_id)
 
     try:
-        with yt_dlp.YoutubeDL(get_ydl_common_opts(pin_android=True)) as ydl:  # type: ignore[arg-type]
-            info = ydl.extract_info(
-                f"https://www.youtube.com/watch?v={video_id}", download=False
-            )
+        info = _extract_info_for_stream(video_id)
         chosen, ordered_formats = select_audio_format(info, format_id, audio_lang)
         if not chosen:
             raise HTTPException(
@@ -2270,7 +2361,7 @@ def get_stream(
         raise
     except Exception as exc:
         logging.getLogger("uvicorn.error").warning("Stream extraction failed for %s: %s", video_id, exc)
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=public_download_error(exc))
 
 
 def require_media_auth(request: Request, x_savezone_auth: str | None) -> None:
@@ -2331,18 +2422,8 @@ def proxy_audio(
         if value:
             resp_headers[header] = value
 
-    def stream_upstream():
-        try:
-            while True:
-                chunk = upstream.read(65536)
-                if not chunk:
-                    break
-                yield chunk
-        finally:
-            upstream.close()
-
     return StreamingResponse(
-        stream_upstream(),
+        _relay_upstream(upstream),
         status_code=206 if upstream.status == 206 else 200,
         media_type=content_type,
         headers=resp_headers,
