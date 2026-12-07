@@ -7,6 +7,26 @@
     if (DEBUG) _console.log(...args);
   }
 
+  // player_support.js owns the media command sequencing: a play() promise that a
+  // newer pause/play/load has overtaken is stale, and its AbortError is expected
+  // noise rather than an uncaught error in the console.
+  const PS = (typeof SaveZonePlayerSupport !== 'undefined') ? SaveZonePlayerSupport : null;
+  const mediaControl = PS ? PS.createMediaControl(debugLog) : null;
+  function playMedia(el, reason) {
+    if (mediaControl) return mediaControl.play(el, reason);
+    if (!el || typeof el.play !== 'function') return Promise.resolve('no-element');
+    try {
+      const promise = el.play();
+      return (promise && typeof promise.then === 'function') ? promise.then(() => 'played', (e) => { throw e; }) : Promise.resolve('played');
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+  function pauseMedia(el, reason) {
+    if (mediaControl) return mediaControl.pause(el, reason);
+    try { if (el) el.pause(); } catch (e) { /* ignore */ }
+  }
+
   // YouTube enforces Trusted Types CSP: raw innerHTML assignments from content
   // scripts throw "requires 'TrustedHTML'". Route them through a policy when
   // the platform requires one; fall back to plain assignment otherwise.
@@ -191,11 +211,7 @@ let preferredAudioLang = null;
 
   function releaseAudioElement(el) {
     if (!el) return;
-    try {
-      el.pause();
-    } catch (e) {
-      // ignore
-    }
+    pauseMedia(el, 'release');
     try {
       // removeAttribute + load() is the spec-recommended teardown: unlike
       // setting src='' it does NOT fire a phantom MEDIA_ELEMENT_ERROR.
@@ -242,7 +258,9 @@ let preferredAudioLang = null;
         if (currentAudioInfo && audioElement && audioElement.dataset.currentUrl && audioElement.src) {
           // Audio is already loaded — seek and play from native video position
           audioElement.currentTime = resumeTime;
-          audioElement.play().then(() => {
+          playMedia(audioElement, 'toggle-on-cached-url').then((outcome) => {
+            // A newer play/pause/load owns the element now: this intent is stale.
+            if (outcome !== 'played') return;
             // Playback started successfully with cached URL
             lastHeartbeatTime = resumeTime;
             lastKnownAudioTime = resumeTime;
@@ -261,9 +279,8 @@ let preferredAudioLang = null;
               audioLanguages: currentAudioInfo.audioLanguages || []
             });
           }).catch(e => {
-            // AbortError = normal pause() interrupted play() — not an expired URL.
-            // Only re-fetch for NotSupportedError (actual expired/invalid URL).
-            if (e.name === 'AbortError') return;
+            // AbortError never reaches here (playMedia reports it as an outcome).
+            // Only a real decode/source error means the cached URL is dead.
             debugLog('Cached URL failed, fetching fresh stream:', e.name);
             audioElement.removeAttribute('src');
             audioElement.dataset.currentUrl = '';
@@ -291,7 +308,7 @@ let preferredAudioLang = null;
       // Restore playback speed to native YouTube video before turning off
       const savedSpeed = playbackSpeed;
       if (audioElement) {
-        audioElement.pause();
+        pauseMedia(audioElement, 'toggle-off');
         // Do NOT clear src yet, keep it for instant resumption
       }
 
@@ -340,6 +357,23 @@ let preferredAudioLang = null;
 
   // Silently send message, ignore extension context invalidated errors
   // (happens when extension is reloaded while old content scripts are still active)
+  // A content script only runs once per document. If it is starting, whatever
+  // this tab was playing belonged to a document that is gone (reload, return
+  // from another site), so the tab's offscreen audio is torn down first.
+  function resetTabAudio(reason) {
+    debugLog('[SaveZone] Resetting tab audio:', reason);
+    return safeSend({ type: 'RESET_TAB_AUDIO', reason });
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (audioElement) releaseAudioElement(audioElement);
+    resetTabAudio('pagehide');
+  });
+  window.addEventListener('beforeunload', () => {
+    resetTabAudio('beforeunload');
+  });
+  resetTabAudio('content-start');
+
   function safeSend(msg) {
     try {
       // In MV3, this returns a Promise. In some environments it might return undefined.
@@ -354,12 +388,28 @@ let preferredAudioLang = null;
     }
   }
 
+  // A settings write can reject (quota, or the extension reloaded under the
+  // page). Left alone it surfaces as an uncaught promise in the console.
+  function persistSetting(items) {
+    try {
+      if (!chrome.runtime?.id) return Promise.resolve();
+      const pending = chrome.storage.local.set(items);
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch((error) => debugLog('[SaveZone] could not save a setting', error));
+      }
+      return pending;
+    } catch (error) {
+      debugLog('[SaveZone] could not save a setting', error);
+      return Promise.resolve();
+    }
+  }
+
   function persistUserVolume(volumePercent) {
     if (!chrome.runtime?.id) return;
     const normalized = Math.max(0, Math.min(100, Math.round(Number(volumePercent) || 0)));
     if (lastPersistedUserVolume === normalized) return;
     lastPersistedUserVolume = normalized;
-    chrome.storage.local.set({ userVolume: normalized });
+    persistSetting({ userVolume: normalized });
   }
 
   function apiFetch(path, options = {}) {
@@ -446,9 +496,9 @@ let preferredAudioLang = null;
   }
 
   function finishSleep(el, startVolume) {
-    try { if (audioElement) audioElement.pause(); } catch (e) { /* ignore */ }
+    pauseMedia(audioElement, 'sleep-timer');
     const nativePlayer = document.querySelector('video');
-    if (nativePlayer && !nativePlayer.paused) nativePlayer.pause();
+    if (nativePlayer && !nativePlayer.paused) pauseMedia(nativePlayer, 'sleep-timer');
     try { if (el) el.volume = startVolume; } catch (e) { /* ignore */ }
     clearSleepTimer();
     setSleepLabel('Timer ended');
@@ -604,7 +654,7 @@ let preferredAudioLang = null;
   function setCaptionsEnabled(on, persist = true) {
     captionsOn = !!on;
     syncCaptionButton();
-    if (persist && chrome.runtime?.id) chrome.storage.local.set({ captionsEnabled: captionsOn });
+    if (persist && chrome.runtime?.id) persistSetting({ captionsEnabled: captionsOn });
     if (captionsOn) {
       const videoId = getVideoId();
       if (videoId && (captionVideoId !== videoId || !captionCues.length)) loadCaptions(videoId);
@@ -699,6 +749,81 @@ let preferredAudioLang = null;
   function setMiniplayerTranslate(xPos, yPos, element) {
     if (!element) return;
     element.style.transform = `translate3d(${xPos}px, ${yPos}px, 0)`;
+  }
+
+  // ── Floating player anchoring ─────────────────────────────────────────────
+  // The mini player is position:fixed at the bottom-right corner and moved with
+  // a translate. A translate saved for one window size pushed it off-screen on
+  // another (smaller window, higher page zoom, fullscreen), so the position is
+  // kept relative to the viewport and always clamped back inside it.
+  const MINIPLAYER_MARGIN = 8;
+
+  function miniplayerViewport() {
+    return { width: window.innerWidth || 0, height: window.innerHeight || 0 };
+  }
+
+  // The untranslated rect is the corner the player starts from.
+  function miniplayerBaseRect(el) {
+    const previous = el.style.transform;
+    el.style.transform = 'translate3d(0px, 0px, 0)';
+    const rect = el.getBoundingClientRect();
+    el.style.transform = previous || 'translate3d(0px, 0px, 0)';
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  }
+
+  function clampMiniplayerOnScreen() {
+    if (!playerContainer || !PS) return;
+    const delta = PS.clampDelta(playerContainer.getBoundingClientRect(), miniplayerViewport(), MINIPLAYER_MARGIN);
+    if (!delta.dx && !delta.dy) return;
+    xOffset += delta.dx;
+    yOffset += delta.dy;
+    setMiniplayerTranslate(xOffset, yOffset, playerContainer);
+  }
+
+  function restoreMiniplayerPosition(saved) {
+    if (!playerContainer || !PS || !saved) return;
+    const viewport = miniplayerViewport();
+    let x = Number(saved.x) || 0;
+    let y = Number(saved.y) || 0;
+    const hasFractions = typeof saved.nx === 'number' && typeof saved.ny === 'number'
+      && isFinite(saved.nx) && isFinite(saved.ny);
+    if (hasFractions && viewport.width > 0 && viewport.height > 0) {
+      const placed = PS.fromFractions(saved.nx, saved.ny, miniplayerBaseRect(playerContainer), viewport, MINIPLAYER_MARGIN);
+      x = placed.x;
+      y = placed.y;
+    }
+    xOffset = x;
+    yOffset = y;
+    initialX = x;
+    initialY = y;
+    setMiniplayerTranslate(xOffset, yOffset, playerContainer);
+    clampMiniplayerOnScreen();
+  }
+
+  function persistMiniplayerPosition() {
+    if (!playerContainer || !chrome.runtime?.id) return;
+    const viewport = miniplayerViewport();
+    const pos = { x: Math.round(xOffset), y: Math.round(yOffset) };
+    if (PS && viewport.width > 0 && viewport.height > 0) {
+      const fractions = PS.toFractions(playerContainer.getBoundingClientRect(), viewport);
+      pos.nx = fractions.nx;
+      pos.ny = fractions.ny;
+    }
+    persistSetting({ miniplayerPos: pos });
+  }
+
+  function repositionMiniplayer(reason) {
+    if (!playerContainer) return;
+    // Fullscreen renders only the fullscreen element's subtree, so a fixed
+    // player outside it disappears; move it in and put it back on exit.
+    const host = document.fullscreenElement || document.webkitFullscreenElement || null;
+    const target = host || document.body;
+    if (target && playerContainer.parentElement !== target) {
+      target.appendChild(playerContainer);
+    }
+    setMiniplayerTranslate(xOffset, yOffset, playerContainer);
+    clampMiniplayerOnScreen();
+    if (reason === 'fullscreen') persistMiniplayerPosition();
   }
 
   function syncPlaybackSpeedControls() {
@@ -1458,8 +1583,8 @@ let preferredAudioLang = null;
       e.preventDefault();
       e.stopPropagation();
       if (chrome.runtime?.id) {
-        chrome.storage.local.set({ openDownloadPanel: true });
-        chrome.runtime.sendMessage({ type: 'OPEN_POPUP' });
+        persistSetting({ openDownloadPanel: true });
+        safeSend({ type: 'OPEN_POPUP' });
       }
     });
 
@@ -1555,7 +1680,7 @@ let preferredAudioLang = null;
     buttonInjectionRequestId += 1;
 
     if (audioElement) {
-      audioElement.pause();
+      pauseMedia(audioElement, 'navigation');
     }
     cleanupNavigationArtifacts();
 
@@ -2226,7 +2351,7 @@ let preferredAudioLang = null;
 
     // Immediate pause of any existing video
     const nativePlayer = document.querySelector('video');
-    if (nativePlayer) nativePlayer.pause();
+    if (nativePlayer) pauseMedia(nativePlayer, 'block-native-video');
 
     // Apply RTL fix if enabled (handled by restoreRTL now, but keep for state sync)
     restoreRTL();
@@ -2249,7 +2374,7 @@ let preferredAudioLang = null;
         const nativePlayer = document.querySelector('video');
         if (nativePlayer) {
           nativePlayer.currentTime = resumeTime;
-          nativePlayer.play();
+          playMedia(nativePlayer, 'native-fallback').catch(e => debugLog('Native play failed:', e && e.name));
         }
       };
 
@@ -2263,7 +2388,7 @@ let preferredAudioLang = null;
       const style = document.getElementById('yt-audio-block-style');
       if (style) style.remove();
       const nativePlayer = document.querySelector('video');
-      if (nativePlayer) nativePlayer.play();
+      if (nativePlayer) playMedia(nativePlayer, 'native-unblock').catch(e => debugLog('Native play failed:', e && e.name));
 
     }
   }
@@ -2278,14 +2403,14 @@ let preferredAudioLang = null;
     // Block ALL video play until extension state is resolved
     if (!isEnabledResolved) {
       e.preventDefault();
-      e.target.pause();
+      pauseMedia(e.target, 'block-video-until-resolved');
       return;
     }
 
     // Once resolved, block if extension is enabled
     if (isEnabled) {
       e.preventDefault();
-      e.target.pause();
+      pauseMedia(e.target, 'block-video-enabled');
     }
   }, true);
 
@@ -2324,40 +2449,69 @@ let preferredAudioLang = null;
       if (params.length) fetchUrl += `?${params.join('&')}`;
 
       debugLog('[SaveZone] Fetching stream URL for:', videoId);
-      const response = await engineFetchViaBackground(fetchUrl);
+      let response = await engineFetchViaBackground(fetchUrl);
       clearTimeout(timeout);
 
       if (!response.ok) {
         const text = await response.text().catch(() => '');
-        console.warn(`Server returned ${response.status}: ${text.substring(0, 100)}`);
-        if (response.status === 401 || response.status === 403) {
-          setUserFacingErrorState({
-            title: 'SaveZone could not connect securely',
-            message: 'The local SaveZone engine rejected this request before it could load audio.',
-            hint: 'Reload the page or restart the local engine, then try again.'
-          });
-        } else if (response.status >= 500) {
-          setUserFacingErrorState({
-            title: 'The local audio engine had a problem',
-            message: 'SaveZone reached the local engine, but it failed while preparing this stream.',
-            hint: 'Wait a moment and try again. If it keeps happening, restart the local engine.'
-          });
-        } else {
-          setUserFacingErrorState({
-            title: 'Audio mode could not start',
-            message: 'SaveZone could not prepare the audio stream for this video.',
-            hint: 'Try again, or switch back to normal video playback.'
-          });
-        }
-        // A server error must be readable, not hidden behind a generic card.
-        try {
-          const detail = JSON.parse(text).detail;
-          if (typeof detail === 'string' && detail && lastUserFacingError) {
-            lastUserFacingError.message = detail.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 350);
-            lastUserFacingError.hint = 'Run SAVEZONE_REPORT.cmd and share the report if this continues.';
+        let failureStatus = response.status;
+        let failureText = text;
+        // A format id saved on another video may not exist on this one; the
+        // engine then answers 400 with yt-dlp's "Requested format is not
+        // available". Ask once more with the engine's own format choice before
+        // giving up on the video.
+        if (formatId && PS && PS.isFormatErrorDetail(text)) {
+          debugLog('[SaveZone] Requested format is not available; retrying with the engine default');
+          const retryQuery = audioLang ? `?audio_lang=${encodeURIComponent(audioLang)}` : '';
+          const retry = await engineFetchViaBackground(`/stream/${videoId}${retryQuery}`);
+          if (retry.ok) {
+            response = retry;
+            debugLog('[SaveZone] Stream resolved with the engine default format');
+          } else {
+            failureStatus = retry.status;
+            failureText = await retry.text().catch(() => '');
           }
-        } catch (_) { /* non-JSON errors keep the safe default */ }
-        return null;
+        }
+        if (!response.ok) {
+          console.warn(`Server returned ${failureStatus}: ${failureText.substring(0, 100)}`);
+          const formatFailure = !!(PS && PS.isFormatErrorDetail(failureText));
+          if (formatFailure) {
+            setUserFacingErrorState({
+              title: 'This video does not offer the selected audio format',
+              message: 'SaveZone asked for your saved audio format, this video does not have it, and the default format did not work either.',
+              hint: 'Pick a different quality in the player, or switch back to normal video playback.'
+            });
+          } else if (failureStatus === 401 || failureStatus === 403) {
+            setUserFacingErrorState({
+              title: 'SaveZone could not connect securely',
+              message: 'The local SaveZone engine rejected this request before it could load audio.',
+              hint: 'Reload the page or restart the local engine, then try again.'
+            });
+          } else if (failureStatus >= 500) {
+            setUserFacingErrorState({
+              title: 'The local audio engine had a problem',
+              message: 'SaveZone reached the local engine, but it failed while preparing this stream.',
+              hint: 'Wait a moment and try again. If it keeps happening, restart the local engine.'
+            });
+          } else {
+            setUserFacingErrorState({
+              title: 'Audio mode could not start',
+              message: 'SaveZone could not prepare the audio stream for this video.',
+              hint: 'Try again, or switch back to normal video playback.'
+            });
+          }
+          // A server error must be readable, not hidden behind a generic card.
+          // A format error already has its own explanation above, and yt-dlp's
+          // raw line would only replace it with jargon.
+          try {
+            const detail = JSON.parse(failureText).detail;
+            if (!formatFailure && typeof detail === 'string' && detail && lastUserFacingError) {
+              lastUserFacingError.message = detail.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 350);
+              lastUserFacingError.hint = 'Run SAVEZONE_REPORT.cmd and share the report if this continues.';
+            }
+          } catch (_) { /* non-JSON errors keep the safe default */ }
+          return null;
+        }
       }
 
       const contentType = response.headers.get('content-type') || '';
@@ -3029,17 +3183,18 @@ let preferredAudioLang = null;
       });
     }
 
-    // ── Apply stored position ──
+    // ── Apply stored position (viewport-relative, clamped on screen) ──
     if (chrome.runtime?.id) {
       chrome.storage.local.get('miniplayerPos', (result) => {
-        if (result.miniplayerPos) {
-          xOffset = result.miniplayerPos.x;
-          yOffset = result.miniplayerPos.y;
-          initialX = xOffset;
-          initialY = yOffset;
-          setMiniplayerTranslate(xOffset, yOffset, playerContainer);
-        }
+        if (result.miniplayerPos) restoreMiniplayerPosition(result.miniplayerPos);
       });
+    }
+    // Window resize covers page zoom too (zoom changes the CSS-pixel viewport).
+    if (!window._szMiniplayerAnchored) {
+      window._szMiniplayerAnchored = true;
+      window.addEventListener('resize', () => repositionMiniplayer('resize'));
+      document.addEventListener('fullscreenchange', () => repositionMiniplayer('fullscreen'));
+      document.addEventListener('webkitfullscreenchange', () => repositionMiniplayer('fullscreen'));
     }
 
     attachPlayerEvents();
@@ -3070,7 +3225,7 @@ let preferredAudioLang = null;
   function applyAudioLang(lang) {
     preferredAudioLang = lang || null;
     if (chrome.runtime?.id) {
-      chrome.storage.local.set({ preferredAudioLang: preferredAudioLang });
+      persistSetting({ preferredAudioLang: preferredAudioLang });
       chrome.storage.local.remove('preferredFormatId');
     }
     if (isEnabled) {
@@ -3200,9 +3355,9 @@ let preferredAudioLang = null;
     function togglePlayback() {
       if (!audioElement) return;
       if (audioElement.paused) {
-        audioElement.play();
+        playMedia(audioElement, 'miniplayer-toggle').catch(e => debugLog('Play failed:', e && e.name));
       } else {
-        audioElement.pause();
+        pauseMedia(audioElement, 'miniplayer-toggle');
       }
     }
 
@@ -3256,14 +3411,14 @@ let preferredAudioLang = null;
     }
 
     function dragEnd() {
+      if (!isDragging) return;
       initialX = currentX;
       initialY = currentY;
       isDragging = false;
-
-      // Persist position
-      if (chrome.runtime?.id) {
-        chrome.storage.local.set({ miniplayerPos: { x: xOffset, y: yOffset } });
-      }
+      // Never leave the player half off the screen, and remember the place
+      // relative to the viewport so a resize keeps it there.
+      clampMiniplayerOnScreen();
+      persistMiniplayerPosition();
     }
 
     if (progress) progress.addEventListener('click', (e) => {
@@ -3336,10 +3491,10 @@ let preferredAudioLang = null;
       });
 
       navigator.mediaSession.setActionHandler('play', () => {
-        if (audioElement) audioElement.play();
+        playMedia(audioElement, 'media-session-play').catch(e => debugLog('Play failed:', e && e.name));
       });
       navigator.mediaSession.setActionHandler('pause', () => {
-        if (audioElement) audioElement.pause();
+        pauseMedia(audioElement, 'media-session-pause');
       });
       navigator.mediaSession.setActionHandler('seekbackward', () => {
         if (audioElement) audioElement.currentTime = Math.max(0, audioElement.currentTime - 10);
@@ -3514,7 +3669,7 @@ let preferredAudioLang = null;
     // Pause native video to prevent playing both
     const nativePlayer = document.querySelector('video');
     if (nativePlayer && !nativePlayer.paused) {
-      nativePlayer.pause();
+      pauseMedia(nativePlayer, 'audio-mode-start');
     }
 
     // Always use a fresh element per same-tab transition attempt to avoid stale
@@ -3673,9 +3828,9 @@ let preferredAudioLang = null;
           chrome.storage.local.get(['autoplayEnabled'], (result) => {
             if (!isEnabled || getVideoId() !== loadedVideoId || loadToken !== navigationRequestToken) return;
             if (result.autoplayEnabled !== false) {
-              audioElement.play().catch(e => debugLog('Audio autoplay failed:', e));
+              playMedia(audioElement, 'autoplay').catch(e => debugLog('Audio autoplay failed:', e && e.name));
             } else {
-              audioElement.pause();
+              pauseMedia(audioElement, 'autoplay-disabled');
             }
           });
         })
@@ -3820,7 +3975,7 @@ let preferredAudioLang = null;
     }
     if (nativePlayer && !nativePlayer.paused) {
       debugLog(`[SaveZone:DEBUG] Pausing native player`);
-      nativePlayer.pause();
+      pauseMedia(nativePlayer, 'transition');
     }
 
     lastHeartbeatTime = startTime;
@@ -3946,13 +4101,13 @@ let preferredAudioLang = null;
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'PLAY') {
       if (audioElement && audioElement.paused) {
-        audioElement.play();
+        playMedia(audioElement, 'popup-play').catch(e => debugLog('Play failed:', e && e.name));
       }
       sendResponse({ success: true });
       return true;
     } else if (message.type === 'PAUSE') {
       if (audioElement && !audioElement.paused) {
-        audioElement.pause();
+        pauseMedia(audioElement, 'popup-pause');
       }
       sendResponse({ success: true });
       return true;
@@ -4023,7 +4178,7 @@ let preferredAudioLang = null;
         window._savedOpacity = message.opacity;
       }
       if (chrome.runtime?.id) {
-        chrome.storage.local.set({ miniplayerOpacity: message.opacity });
+        persistSetting({ miniplayerOpacity: message.opacity });
       }
       sendResponse({ success: true });
       return true;
