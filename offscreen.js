@@ -49,7 +49,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.op === 'probe') { sendResponse({ ok: true }); return false; }
     if (msg.op === 'destroy') { destroy(id); sendResponse({ ok: true }); return false; }
     if (msg.op === 'destroyPrefix') {
-      for (const k of Array.from(elements.keys())) if (k.startsWith(msg.prefix)) destroy(k);
+      // `except` lets a new source take a tab over without killing itself.
+      for (const k of Array.from(elements.keys())) {
+        if (!k.startsWith(msg.prefix)) continue;
+        if (msg.except && k === msg.except) continue;
+        destroy(k);
+      }
       sendResponse({ ok: true }); return false;
     }
     if (msg.op === 'src') { create(id, msg); sendResponse({ ok: true }); return false; }
