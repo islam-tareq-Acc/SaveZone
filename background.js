@@ -131,6 +131,11 @@ async function handleAudioCommand(msg, sender) {
   const { type, ...rest } = msg;
   const needsDoc = msg.op === 'probe' || msg.op === 'src';
   if (needsDoc) await ensureOffscreenDocument();
+  if (msg.op === 'src') {
+    // One player per tab: a new source replaces whatever this tab was playing,
+    // including an element a previous page load of the same tab left behind.
+    try { await toOffscreen({ op: 'destroyPrefix', prefix: `${tabId}|`, except: id }); } catch (e) { /* ignore */ }
+  }
   else if (!(await hasOffscreenDocument())) {
     return msg.op === 'destroy' || msg.op === 'pause' || msg.op === 'props'
       ? { ok: true } : { ok: true, lost: true };
@@ -769,6 +774,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  else if (message.type === 'RESET_TAB_AUDIO') {
+    // Sent by a content script on load and on pagehide: whatever this tab was
+    // playing belongs to a document that is gone or going.
+    const resetTabId = sender && sender.tab ? sender.tab.id : null;
+    if (resetTabId === null) {
+      sendResponse({ success: false });
+      return true;
+    }
+    destroyTabAudio(resetTabId).then(
+      () => sendResponse({ success: true }),
+      () => sendResponse({ success: false })
+    );
+    return true;
+  }
+
   else if (message.type === 'RA_CMD') {
     handleAudioCommand(message, sender)
       .then(sendResponse)
@@ -821,6 +841,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  // A document load in the tab means the previous document is gone; its
+  // offscreen audio must not keep streaming under the new page.
+  if (changeInfo.status === 'loading') destroyTabAudio(tabId);
   if (!changeInfo.url || !changeInfo.url.includes('youtube.com')) return;
 
   const currentVideoId = extractVideoId(changeInfo.url);
