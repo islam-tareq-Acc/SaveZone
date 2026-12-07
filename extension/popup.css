@@ -97,6 +97,11 @@ body.expanded {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* The engine-offline label is long in Arabic and used to wrap to three
+     lines on top of the brand name in the 300px popup. Give it its own line. */
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-width: 0;
 }
 
 .logo-icon {
@@ -124,6 +129,11 @@ body.expanded {
   font-size: 9px;
   color: var(--text-muted);
   font-weight: 500;
+  flex: 1 1 100%;
+}
+
+.header-status .status-text {
+  white-space: nowrap;
 }
 
 .header-status .status-dot {
@@ -1959,7 +1969,13 @@ body.expanded {
   transform: translateY(20px);
   opacity: 0;
   transition: all 0.4s var(--ease-out-expo);
-  white-space: nowrap;
+  /* Long messages (the Arabic engine-offline line, engine errors) used to run
+     off both edges of the 300px popup and get clipped. */
+  white-space: normal;
+  max-width: 272px;
+  text-align: center;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .toast.show {
