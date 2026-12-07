@@ -23,6 +23,11 @@ const API_BASE = 'http://127.0.0.1:18743';
 const API_AUTH_TOKEN = 'savezone-local-2026';
 const QUICK_SPEED_OPTIONS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '2', '3'];
 const ENGINE_OFFLINE_TOAST_COOLDOWN_MS = 8000;
+// The engine answers in milliseconds when it is healthy, but /formats and
+// /link/formats run yt-dlp and can take half a minute on a long video. A
+// request that never comes back used to hang the popup with no message at all.
+const API_DEFAULT_TIMEOUT_MS = 60000;
+let storageErrorReported = false;
 let lastEngineOfflineToastAt = 0;
 
 // ── Helpers ──────────────────────────────────────────────
@@ -51,12 +56,26 @@ function autoStartEngine() {
   return engineAutoStart;
 }
 
+function engineTimeoutError(path) {
+  const error = new Error(`The local engine did not answer in time (${path})`);
+  error.name = 'EngineTimeoutError';
+  return error;
+}
+
 function apiFetch(path, options = {}) {
-  const headers = new Headers(options.headers || {});
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : API_DEFAULT_TIMEOUT_MS;
+  const init = { ...options };
+  delete init.timeoutMs;
+  const headers = new Headers(init.headers || {});
   headers.set('X-SaveZone-Auth', API_AUTH_TOKEN);
-  const doFetch = () => fetch(`${API_BASE}${path}`, { ...options, headers });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const clearTimer = () => clearTimeout(timer);
+  const doFetch = () => fetch(`${API_BASE}${path}`, { ...init, headers, signal: init.signal || controller.signal });
   return doFetch()
     .catch(async (error) => {
+      if (timedOut) throw engineTimeoutError(path);
       if (isEngineUnreachableError(error)) {
         const started = await autoStartEngine();
         if (started && started.ok) return doFetch();
@@ -68,11 +87,63 @@ function apiFetch(path, options = {}) {
       return response;
     })
     .catch((error) => {
-      if (isEngineUnreachableError(error)) {
+      if (timedOut) error = engineTimeoutError(path);
+      if (isEngineUnreachableError(error) || (error && error.name === 'EngineTimeoutError')) {
         setEngineConnectivity(false, { notify: true });
       }
       throw error;
-    });
+    })
+    .finally(clearTimer);
+}
+
+// Read a JSON answer from the engine. A non-2xx status or a body that is not
+// JSON used to reach the UI as an undefined value or an unhandled rejection;
+// both now arrive as an Error with the engine's own detail attached.
+async function apiJson(path, options = {}) {
+  const response = await apiFetch(path, options);
+  const text = await response.text().catch(() => '');
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const parsed = JSON.parse(text);
+      detail = typeof parsed.detail === 'string' ? parsed.detail : '';
+    } catch (_) {
+      detail = String(text || '').slice(0, 200);
+    }
+    const error = new Error(detail || `The engine answered with status ${response.status}`);
+    error.status = response.status;
+    error.body = text;
+    throw error;
+  }
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    const error = new Error('The engine sent an answer SaveZone could not read');
+    error.status = response.status;
+    error.body = text;
+    throw error;
+  }
+}
+
+// chrome.storage.local.set rejects when the profile is out of quota or the
+// extension was reloaded; an unhandled rejection there is a console error the
+// user sees and nothing else.
+function savePrefs(items) {
+  const report = (error) => {
+    debugLog('[SaveZone] could not save settings', error);
+    if (storageErrorReported) return;
+    storageErrorReported = true;
+    try { _console.warn('[SaveZone] Settings could not be saved:', (error && error.message) || error); } catch (_) {}
+  };
+  try {
+    const pending = chrome.storage.local.set(items);
+    if (pending && typeof pending.catch === 'function') pending.catch(report);
+    return pending;
+  } catch (error) {
+    report(error);
+    return Promise.resolve();
+  }
 }
 
 function isEngineUnreachableError(error) {
@@ -447,7 +518,7 @@ function updateRangeUI() {
 
 function setRange(range) {
   currentRange = range;
-  chrome.storage.local.set({
+  savePrefs({
     rangePreset: range.preset,
     rangeStart: range.start || null,
     rangeEnd: range.end || null
@@ -568,10 +639,23 @@ function setQuickPlaybackSpeedUI(speed) {
 // ── DOM Ready ────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
+  // If the popup markup and this script ever drift apart, the popup must say
+  // so instead of opening blank with an error only the console knows about.
+  try {
   // UI language (English/Arabic): apply the saved choice, wire the header toggle.
   const langBtn = document.getElementById('langToggleBtn');
   const langLabel = document.getElementById('langToggleLabel');
-  const setLangLabel = (l) => { if (langLabel) langLabel.textContent = l === 'ar' ? 'EN' : 'ع'; };
+  // The button shows the language a tap switches to: AR in the English popup,
+  // EN in the Arabic one. Its accessible name says the same thing in words.
+  const setLangLabel = (l) => {
+    const marker = l === 'ar' ? 'EN' : 'AR';
+    if (langLabel) langLabel.textContent = marker;
+    if (langBtn) {
+      const label = l === 'ar' ? 'التبديل إلى الإنجليزية (EN)' : 'Switch to Arabic (AR)';
+      langBtn.setAttribute('aria-label', label);
+      langBtn.title = label;
+    }
+  };
   chrome.storage.local.get('sz_ui_lang', (res) => {
     const lang = res && res.sz_ui_lang === 'ar' ? 'ar' : 'en';
     if (typeof szApplyLang === 'function') szApplyLang(lang);
@@ -579,7 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   langBtn?.addEventListener('click', () => {
     const next = (window.SZ_LANG === 'ar') ? 'en' : 'ar';
-    chrome.storage.local.set({ sz_ui_lang: next });
+    savePrefs({ sz_ui_lang: next });
     if (typeof szApplyLang === 'function') szApplyLang(next);
     setLangLabel(next);
   });
@@ -623,7 +707,7 @@ document.addEventListener('DOMContentLoaded', () => {
     themeToggleBtn.addEventListener('click', () => {
       const isLight = document.body.classList.contains('light-mode');
       applyTheme(!isLight);
-      chrome.storage.local.set({ yt_theme: !isLight ? 'light' : 'dark' });
+      savePrefs({ yt_theme: !isLight ? 'light' : 'dark' });
     });
   }
 
@@ -754,7 +838,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (audioLangSelect) {
     audioLangSelect.addEventListener('change', () => {
       currentAudioLang = audioLangSelect.value || null;
-      chrome.storage.local.set({ preferredAudioLang: currentAudioLang });
+      savePrefs({ preferredAudioLang: currentAudioLang });
       chrome.storage.local.remove('preferredFormatId');
       sendToActiveTab({ type: 'SET_AUDIO_LANG', lang: currentAudioLang });
     });
@@ -762,14 +846,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Audio Quality
   audioQuality.addEventListener('change', () => {
-    chrome.storage.local.set({ preferredFormatId: audioQuality.value });
+    savePrefs({ preferredFormatId: audioQuality.value });
     sendToActiveTab({ type: 'CHANGE_FORMAT', formatId: audioQuality.value });
   });
 
   // Playback Speed
   playbackSpeed?.addEventListener('change', () => {
     const val = playbackSpeed.value;
-    chrome.storage.local.set({ preferredSpeed: val });
+    savePrefs({ preferredSpeed: val });
   });
 
   quickPlaybackSpeed?.addEventListener('change', () => {
@@ -781,7 +865,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Overlay Style
   overlayStyle?.addEventListener('change', () => {
     const val = overlayStyle.value;
-    chrome.storage.local.set({ overlayStyle: val });
+    savePrefs({ overlayStyle: val });
     sendToActiveTab({ type: 'SET_OVERLAY_STYLE', style: val });
   });
 
@@ -798,7 +882,7 @@ document.addEventListener('DOMContentLoaded', () => {
         popupVolume.style.setProperty('--vol-percent', vol + '%');
       }
 
-      chrome.storage.local.set({ userVolume: vol });
+      savePrefs({ userVolume: vol });
       sendToPlayer({ type: 'VOLUME', volume: vol / 100 });
     });
   }
@@ -815,7 +899,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (volumeOffIcon) volumeOffIcon.style.display = 'none';
     }
 
-    chrome.storage.local.set({ userVolume: val });
+    savePrefs({ userVolume: val });
     sendToPlayer({ type: 'VOLUME', volume: val / 100 });
   });
 
@@ -855,7 +939,7 @@ document.addEventListener('DOMContentLoaded', () => {
       debugLog('[POPUP] Toggle extension (GLOBAL):', isEnabled);
       // Global toggle updates the default for future tabs only.
       // It should not force-change currently open tabs.
-      chrome.storage.local.set({ extensionEnabled: isEnabled });
+      savePrefs({ extensionEnabled: isEnabled });
     });
   }
 
@@ -1112,7 +1196,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Reference resolution
   refResolution.addEventListener('change', () => {
-    chrome.storage.local.set({ refResValue: refResolution.value });
+    savePrefs({ refResValue: refResolution.value });
     calculateFilteredStats(getRefBitrate());
     updateUI();
   });
@@ -1214,7 +1298,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const vol = message.volume;
       hasAuthoritativePopupVolume = true;
       applyPopupVolumeState(vol);
-      chrome.storage.local.set({ userVolume: vol });
+      savePrefs({ userVolume: vol });
     }
     else if (message.type === 'REQUEST_TOGGLE_FROM_MINIPLAYER') {
       // Toggle the per-tab state (same logic as master toggle click)
@@ -1409,7 +1493,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rtlInput = rtlToggle.querySelector('input');
     rtlInput.addEventListener('change', () => {
       const enabled = rtlInput.checked;
-      chrome.storage.local.set({ rtlTitleEnabled: enabled });
+      savePrefs({ rtlTitleEnabled: enabled });
       sendToActiveTab({ type: 'SET_RTL_ENABLED', enabled: enabled });
     });
   }
@@ -1446,7 +1530,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const autoplayInput = autoplayToggle.querySelector('input');
     autoplayInput.addEventListener('change', () => {
       const enabled = autoplayInput.checked;
-      chrome.storage.local.set({ autoplayEnabled: enabled });
+      savePrefs({ autoplayEnabled: enabled });
       sendToActiveTab({ type: 'SET_AUTOPLAY', enabled: enabled });
     });
   }
@@ -1462,7 +1546,7 @@ document.addEventListener('DOMContentLoaded', () => {
     opacitySlider.addEventListener('input', () => {
       const val = parseFloat(opacitySlider.value);
       debugLog('[POPUP] Setting opacity:', val);
-      chrome.storage.local.set({ miniplayerOpacity: val });
+      savePrefs({ miniplayerOpacity: val });
       sendToActiveTab({ type: 'SET_OPACITY', opacity: val });
     });
   }
@@ -1475,7 +1559,7 @@ document.addEventListener('DOMContentLoaded', () => {
     input.addEventListener('change', () => {
       const storageKey = FOCUS_STORAGE[key];
       const enabled = input.checked;
-      chrome.storage.local.set({ [storageKey]: enabled });
+      savePrefs({ [storageKey]: enabled });
       sendToActiveTab({ type: 'SET_FOCUS_SETTING', key: storageKey, enabled: enabled });
     });
   });
@@ -1788,12 +1872,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!res.ok) {
           const errText = await res.text();
           debugLog('[Download] Error response:', errText);
-          throw new Error('Failed to fetch formats');
+          // Keep the engine's own explanation ("This video is unavailable",
+          // "Requested format is not available") instead of a generic line.
+          let detail = '';
+          try { detail = String(JSON.parse(errText).detail || ''); } catch (_) { detail = String(errText || '').slice(0, 200); }
+          const failure = new Error(detail || 'Failed to fetch formats');
+          failure.status = res.status;
+          throw failure;
         }
-        data = await res.json();
+        try {
+          data = await res.json();
+        } catch (_) {
+          throw new Error('The engine sent a format list SaveZone could not read');
+        }
         debugLog('[Download] Got formats:', data);
 
-        await chrome.storage.local.set({ [cacheKey]: { data, ts: Date.now() } });
+        await savePrefs({ [cacheKey]: { data, ts: Date.now() } });
 
         // Drop old-version cache entries (and other videos' stale data).
         try {
@@ -2456,7 +2550,7 @@ ${isComplete && d.path ? `
       };
       playlistInfoCache.set(playlistId, info);
       try {
-        chrome.storage.local.set({ [storageKey]: { data: info, ts: info.ts } });
+        savePrefs({ [storageKey]: { data: info, ts: info.ts } });
       } catch (e) { /* best-effort */ }
       return info;
     } catch (e) {
@@ -3027,7 +3121,7 @@ ${isComplete && d.path ? `
   // Auto-open download panel if triggered from miniplayer
   chrome.storage.local.get('openDownloadPanel', (result) => {
     if (result.openDownloadPanel) {
-      chrome.storage.local.set({ openDownloadPanel: false });
+      savePrefs({ openDownloadPanel: false });
       const downloadBtn = document.getElementById('downloadBtn');
       const downloadPanel = document.getElementById('downloadPanel');
       if (downloadBtn && downloadPanel) {
@@ -3038,4 +3132,8 @@ ${isComplete && d.path ? `
       }
     }
   });
+  } catch (error) {
+    try { _console.error('[SaveZone] popup failed to initialise', error); } catch (_) {}
+    setEngineConnectivity(false, { notify: true });
+  }
 });
