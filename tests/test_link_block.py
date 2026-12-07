@@ -259,7 +259,7 @@ def test_block_code_never_reaches_the_popup_as_an_error_text():
     text = server.public_download_error(Exception("ERROR: " + server.ADULT_BLOCKED))
     assert server.ADULT_BLOCKED not in text
     assert "try again" in text.lower()
-    assert server.public_download_error(Exception("timed out")) == "timed out"
+    assert server.public_download_error(Exception("timed out")) == "The site took too long to answer. Try again."
 
 
 def test_user_facing_block_text_does_not_name_adult_sites():
