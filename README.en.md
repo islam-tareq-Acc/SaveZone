@@ -121,7 +121,7 @@ What the extension asks for, and why:
 
 The only traffic that leaves your machine is the YouTube requests themselves and the links you paste in to download. Nothing goes to a project server, because there is no project server.
 
-Where things are stored: your settings in the browser's local storage; the engine's settings and logs in `%LOCALAPPDATA%\SaveZone` on Windows or `~/.local/state/savezone` on Linux; downloaded files in the folder you choose (Downloads by default).
+Where things are stored: your settings in the browser's local storage; the engine's logs in `%LOCALAPPDATA%\SaveZone` on Windows or `~/.local/state/savezone` on Linux, and its settings file in `%APPDATA%\SaveZone` on Windows or `~/.config/savezone` on Linux; downloaded files in the folder you choose (Downloads by default).
 
 Full policy: [PRIVACY.md](PRIVACY.md).
 
@@ -158,7 +158,7 @@ Logs:
 1. Remove the extension from the browser's extensions page.
 2. Stop the engine: `STOP_SaveZone.cmd` on Windows, or `./start_audio_engine.sh --uninstall` on Mac/Linux.
 3. Stop it starting with the system: `DISABLE_AutoStart_Completely.cmd` on Windows.
-4. Delete the engine folder and its logs: `%LOCALAPPDATA%\SaveZone` on Windows, or `~/.local/state/savezone` on Linux.
+4. Delete the engine folders: `%LOCALAPPDATA%\SaveZone` and `%APPDATA%\SaveZone` on Windows, or `~/.local/state/savezone` and `~/.config/savezone` on Linux.
 5. Delete `.venv` from the project folder if you will not use it again.
 
 Files you downloaded stay where they are until you delete them.
