@@ -15,10 +15,12 @@ SaveZone is a browser extension plus a local engine that runs on your own comput
 
 **In the browser (extension local storage):** your preferences, such as the default audio mode, the interface language (Arabic or English), the theme, the preferred audio format and quality, playback speed, overlay style, volume, subtitle languages, and a local counter of listening time and bandwidth saved. This storage is part of the browser profile and is not transmitted anywhere.
 
-**In the engine folders:** a small settings file (for example the download folder you picked) and log files (`engine.log`, `restart.log`, `supervisor.log`) written so you can diagnose a failure. The folders are:
+**In the engine folders:** a small settings file (for example the download folder you picked) and log files written so you can diagnose a failure. The folders are:
 
 - Windows: `%LOCALAPPDATA%\SaveZone` for logs and `%APPDATA%\SaveZone` for settings
 - Linux: `~/.local/state/savezone` for logs and `~/.config/savezone` for settings
+
+Which log files you will find depends on how the engine was started: the Windows supervisor writes `engine.log` and `supervisor.log` into the Windows log folder above, and on Linux `run_engine.sh` writes `engine.log` and `restart.log` into the project folder.
 
 **Downloaded files:** audio, video and subtitle files are written to the folder you choose, which defaults to your Downloads folder. They are never uploaded anywhere by SaveZone.
 
