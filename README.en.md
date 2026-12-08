@@ -187,7 +187,7 @@ Open an [issue](https://github.com/islam-tareq-Acc/SaveZone/issues) with:
 
 - the extension version (shown in the popup footer) and the engine version,
 - your browser and OS,
-- the last 30 lines of `engine.log` (`%LOCALAPPDATA%\SaveZone` on Windows).
+- the last 30 lines of `engine.log` (`%LOCALAPPDATA%\SaveZone` on Windows, or the project folder on Linux).
 
 For anything security related, report it privately rather than in a public issue.
 
