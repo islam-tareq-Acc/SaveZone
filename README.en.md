@@ -4,14 +4,24 @@
 
 # SaveZone
 
-> **Windows 1.9.13:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
+- Plays YouTube as **audio only** — less bandwidth, less CPU and GPU
+- Downloads audio, video or a whole playlist through a **local engine** running on your own machine
+- Everything is local: no account, no project servers, no tracking
+
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/audio-mode.png" alt="Audio mode on a YouTube video with the floating player and the popup" width="800">
+</p>
+
+<p align="center">
+  <img src="screenshots/download-formats.png" alt="The format table in the download panel" width="800">
+</p>
+
+> **Windows edition (latest release):** Start with [the Arabic first-run guide](START_HERE_AR.html); release history is in [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. Windows does not require uv. Do not copy a virtual environment between computers or operating systems.
 
 
 > 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←
-
-SaveZone is a Chrome (Chromium) extension that:
-- Plays YouTube as **audio-only** (less bandwidth + less CPU/GPU)
-- Downloads audio/video using a **local engine** (no paid servers)
 
 Key features:
 - In-page controls on YouTube (quick toggle + download button)
@@ -22,6 +32,8 @@ Key features:
 - Merge video + audio formats into a single file when needed (FFmpeg via local engine)
 - Focus Mode options (hide comments/sidebar/shorts/end screens)
 
+> ⚖️ SaveZone is not affiliated with Google or YouTube. Downloading may violate YouTube's Terms of Service, so only download content you have the right to. Downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp) (public domain, Unlicense), which you install yourself.
+
 The local engine runs on `http://127.0.0.1:18743`.
 
 > Inspired by [youtube-audio-mode](https://github.com/devahmedadli/youtube-audio-mode) by [Ahmed Nasser](https://github.com/devahmedadli).
@@ -30,7 +42,7 @@ The local engine runs on `http://127.0.0.1:18743`.
 
 ## Requirements
 
-- Chromium browser (Chrome / Edge / Brave / Arc)
+- A current Chromium browser (the `offscreen` API needs Chrome 109+). Tested on Chrome on Linux, partially on Windows 11. Edge, Brave and Arc are not yet verified.
 - Python **3.10+** (64-bit Python 3.12 recommended on Windows)
 - Optional but recommended on Mac/Linux: `uv` (package manager). Not needed on Windows: `SETUP_Windows.cmd` installs from `requirements-windows.txt` with pip
 - Network access on first setup (dependencies via `uv sync` on Mac/Linux, or `SETUP_Windows.cmd` on Windows)
@@ -93,6 +105,26 @@ Offline/locked-down machines:
 
 ---
 
+## Privacy and permissions
+
+Everything runs on your machine. No account, no analytics, no tracking, and nothing is sent to the developer.
+
+What the extension asks for, and why:
+
+- `activeTab` and `scripting`: to control the YouTube page you have open, and only when you press the extension button.
+- `tabs`: to know which tab is playing audio so pause and resume hit the right one.
+- `storage`: to keep your settings locally in the browser (mode, language, quality, focus mode, listening history).
+- `offscreen`: to keep audio playing in the background after you leave the page.
+- `nativeMessaging`: to start the local engine on your machine.
+- Access to `youtube.com` and `googlevideo.com`: to read the video and audio data from the source.
+- Access to `127.0.0.1:18743`: the local engine running on your own computer.
+
+The only traffic that leaves your machine is the YouTube requests themselves and the links you paste in to download. Nothing goes to a project server, because there is no project server.
+
+Where things are stored: your settings in the browser's local storage; the engine's settings and logs in `%LOCALAPPDATA%\SaveZone` on Windows or `~/.local/state/savezone` on Linux; downloaded files in the folder you choose (Downloads by default).
+
+Full policy: [PRIVACY.md](PRIVACY.md).
+
 ## Troubleshooting
 
 - “Engine offline” in the extension: the engine usually starts itself through the native host. If it is still down: Mac/Linux `./start_audio_engine.sh` (or `--install` to register the service), Windows `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
@@ -121,6 +153,16 @@ Logs:
 
 ---
 
+## Uninstall and cleanup
+
+1. Remove the extension from the browser's extensions page.
+2. Stop the engine: `STOP_SaveZone.cmd` on Windows, or `./start_audio_engine.sh --uninstall` on Mac/Linux.
+3. Stop it starting with the system: `DISABLE_AutoStart_Completely.cmd` on Windows.
+4. Delete the engine folder and its logs: `%LOCALAPPDATA%\SaveZone` on Windows, or `~/.local/state/savezone` on Linux.
+5. Delete `.venv` from the project folder if you will not use it again.
+
+Files you downloaded stay where they are until you delete them.
+
 ## Architecture (high-level)
 
 - Chrome MV3 extension (popup UI + content scripts on YouTube)
@@ -138,6 +180,16 @@ Logs:
 - Run tests: `uv run pytest` for the Python suite, plus the 9 JavaScript suites in `tests/` (each run directly with `node`, e.g. `node tests/test_download_names.js`)
 
 ---
+
+## Reporting a bug
+
+Open an [issue](https://github.com/islam-tareq-Acc/SaveZone/issues) with:
+
+- the extension version (shown in the popup footer) and the engine version,
+- your browser and OS,
+- the last 30 lines of `engine.log` (`%LOCALAPPDATA%\SaveZone` on Windows).
+
+For anything security related, report it privately rather than in a public issue.
 
 ## License
 
