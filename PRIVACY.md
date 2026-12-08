@@ -1,0 +1,73 @@
+# SaveZone Privacy Policy
+
+Last updated: 8 December 2026
+
+SaveZone is a browser extension plus a local engine that runs on your own computer. This policy describes exactly what the extension and the engine do with information. It is written to be checked against the code: every claim below is something you can verify in this repository.
+
+## Summary
+
+- No account is required, and none exists.
+- No analytics, telemetry, advertising or crash reporting is built in.
+- Nothing is sent to the developer. There is no project server to send it to.
+- All settings, logs and downloaded files stay on your computer.
+
+## What SaveZone stores on your machine
+
+**In the browser (extension local storage):** your preferences, such as the default audio mode, the interface language (Arabic or English), the theme, the preferred audio format and quality, playback speed, overlay style, volume, subtitle languages, and a local counter of listening time and bandwidth saved. This storage is part of the browser profile and is not transmitted anywhere.
+
+**In the engine folder:** a small settings file (for example the download folder you picked) and log files (`engine.log`, `restart.log`, `supervisor.log`) written so you can diagnose a failure. The folder is:
+
+- Windows: `%LOCALAPPDATA%\SaveZone`
+- Linux: `~/.local/state/savezone`
+
+**Downloaded files:** audio, video and subtitle files are written to the folder you choose, which defaults to your Downloads folder. They are never uploaded anywhere by SaveZone.
+
+## What leaves your computer
+
+Only these requests:
+
+1. **YouTube requests.** To resolve a playback stream and to read a video's formats, the engine asks YouTube and its media hosts for the data the page would normally load itself. These requests carry no identifier from SaveZone beyond what a normal browser request to YouTube contains.
+2. **Links you paste in.** If you use the "download from a link" field, the engine fetches that URL through yt-dlp, exactly as a command-line download would.
+3. **Thumbnails.** The popup and the floating player load video thumbnails from YouTube's image host so the interface can show them.
+
+There is no other outbound traffic. In particular, the extension's own scripts talk only to the local engine at `127.0.0.1:18743`; there is no call to any developer-owned or third-party service, and no usage data is collected, sold or shared.
+
+## Permissions and why each one exists
+
+| Permission | Why SaveZone needs it |
+| --- | --- |
+| `activeTab`, `scripting` | Control the YouTube page you have open, only after you press the extension button |
+| `tabs` | Identify which tab is playing audio so pause, resume and per-tab mode work correctly |
+| `storage` | Keep your settings and the local listening counter in the browser |
+| `offscreen` | Continue audio playback after you navigate away from the video page |
+| `nativeMessaging` | Start the local engine on your computer when the popup needs it |
+| Host access to `youtube.com`, `googlevideo.com` | Read video metadata and media streams for playback and download |
+| Host access to `127.0.0.1:18743`, `localhost:18743` | Talk to the local engine, which listens only on the loopback interface |
+
+The engine binds to `127.0.0.1` only. It is not reachable from your network or the internet, and it requires the request header the extension sends. Web pages cannot call it: the engine only answers requests whose origin is the extension itself or youtube.com.
+
+## Retention and deletion
+
+Data stays until you delete it:
+
+- Clear the local listening history from the popup's Stats panel, or by removing the extension (which deletes its browser storage).
+- Delete the engine folder to remove settings and logs.
+- Delete downloaded files wherever you saved them.
+
+Full uninstall steps are in the README ("Uninstall and cleanup").
+
+## Children
+
+SaveZone is a general-purpose media tool and is not directed at children. It does not collect personal information from anyone.
+
+## Limited Use disclosure
+
+SaveZone's use of information received from the browser extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. SaveZone does not use or transfer user data for advertising, does not sell user data, and does not use or transfer user data for purposes unrelated to its single purpose: playing YouTube audio through a local engine and downloading media at the user's request.
+
+## Changes to this policy
+
+If a future version changes what is stored or transmitted, this file will be updated in the same release and the date at the top will change. The repository history shows every revision.
+
+## Contact
+
+Questions or reports: open an issue at https://github.com/islam-tareq-Acc/SaveZone/issues. For anything security related, report it privately rather than in a public issue.
