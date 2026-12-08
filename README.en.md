@@ -4,7 +4,7 @@
 
 # SaveZone
 
-> **Windows 1.3.0:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
+> **Windows 1.9.13:** Start with [the Arabic first-run guide](START_HERE_AR.html) or [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. The new guide supersedes legacy Windows instructions below. Windows no longer requires uv. Do not copy a virtual environment between computers or operating systems.
 
 
 > 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←
@@ -32,8 +32,8 @@ The local engine runs on `http://127.0.0.1:18743`.
 
 - Chromium browser (Chrome / Edge / Brave / Arc)
 - Python **3.10+** (64-bit Python 3.12 recommended on Windows)
-- Optional but recommended: `uv` (package manager)
-- Network access on first setup (to install dependencies via `uv sync`, or bootstrap `uv`)
+- Optional but recommended on Mac/Linux: `uv` (package manager). Not needed on Windows: `SETUP_Windows.cmd` installs from `requirements-windows.txt` with pip
+- Network access on first setup (dependencies via `uv sync` on Mac/Linux, or `SETUP_Windows.cmd` on Windows)
 - Dependency versions are pinned in `uv.lock` — `uv sync` installs the exact known-good set (verified with `yt-dlp 2026.10.26` on 2026-11-05)
 
 ---
@@ -45,7 +45,7 @@ The local engine runs on `http://127.0.0.1:18743`.
 1. Open `chrome://extensions`
 2. Enable Developer mode
 3. Click “Load unpacked”
-4. Select this project folder
+4. Select the `extension` folder
 
 ### 2) Start the engine
 
@@ -95,7 +95,7 @@ Offline/locked-down machines:
 
 ## Troubleshooting
 
-- “Engine offline” in the extension: start the engine (`./start_audio_engine.sh`) or install it (`./start_audio_engine.sh --install`).
+- “Engine offline” in the extension: the engine usually starts itself through the native host. If it is still down: Mac/Linux `./start_audio_engine.sh` (or `--install` to register the service), Windows `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
 - Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `start_audio_engine.bat --uninstall`) or free the port.
 - `uv` not found:
   - Install `uv` yourself, or
@@ -103,11 +103,16 @@ Offline/locked-down machines:
     - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
     - Windows: `start_audio_engine.bat --bootstrap-uv` (requires PowerShell + network)
 - Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). Update the pinned `yt-dlp` and restart the engine:
+
+  Mac/Linux:
   ```bash
   uv lock --upgrade-package yt-dlp && uv sync --no-dev
   # then restart the engine (e.g. systemctl --user restart youtube-audio-engine)
   ```
-  Until an update lands, the engine automatically falls back to the always-accessible 360p source, so downloads keep working (with ffmpeg audio extraction for audio-only requests).
+
+  Windows: bump the `yt-dlp` pin in `requirements-windows.txt`, run `SETUP_Windows.cmd` again, then `START_SaveZone.cmd`.
+
+  Until an update lands, the engine falls back to the best available source (usually 360p), so a download usually still completes at lower quality. It can still fail if every source is blocked (with ffmpeg audio extraction for audio-only requests).
 - Downloads not starting: confirm the engine is running and check `engine.log` (firewall/antivirus can block localhost on some systems).
 
 Logs:
@@ -130,7 +135,7 @@ Logs:
 
 ## Development
 
-- Run tests: `uv run pytest`
+- Run tests: `uv run pytest` for the Python suite, plus the 9 JavaScript suites in `tests/` (each run directly with `node`, e.g. `node tests/test_download_names.js`)
 
 ---
 
