@@ -2,10 +2,13 @@ SaveZone for Windows (enhanced edition) by Islam Tareq:
 https://www.linkedin.com/in/islam-tareq-acc
 https://github.com/islam-tarek-Acc
 
-This package is based on SaveZone by Abdelrahman Zaki, released under the MIT
-License. The original copyright notice and license text are kept unchanged in
-the LICENSE file and must stay with every copy of this software.
+This package is a modified fork of SaveZone by Abdelrahman Zaki
+(https://github.com/AbdelrhmanUZaki), released under the MIT License. The
+upstream copyright notice and permission notice are reproduced verbatim in the
+LICENSE file and must stay with every copy or substantial portion of this
+software, including modified builds.
 
-Modifications and new code in this enhanced edition are covered by the
-"SaveZone Enhanced License" header at the top of the LICENSE file
-(Copyright (c) 2026 Islam Tareq, all rights reserved).
+Modifications and new code in this enhanced edition are Copyright (c) 2026
+Islam Tareq, all rights reserved, as stated at the top of the LICENSE file.
+That notice covers only the modifications and new code; the upstream code
+stays under MIT.
