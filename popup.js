@@ -1410,16 +1410,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(translateEngineError(data.detail) || szT('session_failed'));
       const signedIn = !!data.signed_in;
+      const siteLabel = data.site || site;
       if (status) {
         status.textContent = signedIn
-          ? szT('session_ok').replace('{n}', data.saved)
-          : szT('session_anonymous').replace('{n}', data.saved);
+          ? szT('session_ok').replace('{n}', data.saved).replace('{site}', siteLabel)
+          : szT('session_anonymous').replace('{n}', data.saved).replace('{site}', siteLabel);
       }
       if (!signedIn) {
         if (signinBtn) signinBtn.style.display = '';
-        if (!quiet) showToast(szT('session_anonymous').replace('{n}', data.saved), 'error', 6000);
+        if (!quiet) {
+          showToast(
+            szT('session_anonymous').replace('{n}', data.saved).replace('{site}', siteLabel),
+            'error', 6000
+          );
+        }
       } else if (!quiet) {
-        showToast(szT('session_ok').replace('{n}', data.saved), 'success', 4000);
+        showToast(szT('session_ok').replace('{n}', data.saved).replace('{site}', siteLabel), 'success', 4000);
       }
       savePrefs({ sessionSyncEnabled: true });
       return { ok: true, signed_in: signedIn, saved: data.saved };
@@ -1428,6 +1434,25 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!quiet) showToast(friendlyError(e) || szT('session_failed'), 'error', 5000);
       return { ok: false, signed_in: false };
     }
+  }
+
+  // What the engine actually holds, and for which site. The panel says the
+  // site, so a session saved for one site never reads as a YouTube sign-in.
+  async function refreshSessionStatus() {
+    const status = document.getElementById('sessionStatus');
+    if (!status) return;
+    try {
+      const res = await apiFetch('/settings/session-cookies', { timeoutMs: 4000 });
+      const data = await res.json();
+      if (!data.session) return;
+      const sites = (data.session_sites || []).map((entry) => entry.site).filter(Boolean);
+      const total = (data.session_sites || []).reduce((sum, entry) => sum + (entry.cookies || 0), 0);
+      const label = sites.length ? sites.join(', ') : (data.session_site || '');
+      if (!label) return;
+      status.textContent = szT('session_in_use')
+        .replace('{n}', total || data.session_count || 0)
+        .replace('{site}', label);
+    } catch (e) { /* engine offline: the hint stays as it is */ }
   }
 
   // The engine-offline bar. "Start the engine" asks the native host to run
@@ -1486,6 +1511,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // A stale cookie is the difference between a working download and a bot
   // check, so refresh quietly on every popup open once he has turned it on.
   chrome.storage.local.get(['sessionSyncEnabled'], async (prefs) => {
+    refreshSessionStatus();
     if (!prefs || !prefs.sessionSyncEnabled) return;
     if (await sessionNeedsRefresh()) syncBrowserSession('youtube.com', { quiet: true });
   });
@@ -1902,6 +1928,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (closeDownloadBtn && downloadPanel) {
     closeDownloadBtn.addEventListener('click', () => {
       linkModeUrl = null;
+      linkModeUseCookies = true;
       dlTabAdvanced && (dlTabAdvanced.style.display = '');
       const panelTitle = document.querySelector('.download-panel-title');
       if (panelTitle) panelTitle.textContent = szT('download_media');
@@ -1927,6 +1954,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // pasted URL instead of the current YouTube tab, and download clicks go
   // to /link/start instead of /start_download.
   let linkModeUrl = null;
+  // Whether this link's site gave SaveZone permission to read its cookies. A
+  // refusal means the format listing and the download both run with no
+  // cookiefile at all, so a saved session for that site is never used behind
+  // the user's back.
+  let linkModeUseCookies = true;
 
   if (dlTabBasic) {
     dlTabBasic.addEventListener('click', () => {
@@ -1983,8 +2015,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const linkInput = document.getElementById('linkInput');
   const linkFetchBtn = document.getElementById('linkFetchBtn');
 
-  async function fetchAndRenderLinkFormats(url) {
+  async function fetchAndRenderLinkFormats(url, useCookies = true) {
     linkModeUrl = url;
+    linkModeUseCookies = useCookies !== false;
     downloadError && (downloadError.style.display = 'none');
     downloadLoading && (downloadLoading.style.display = 'flex');
     dlBasicVideoFormats && (dlBasicVideoFormats.innerHTML = '');
@@ -2007,7 +2040,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (panelTitle) panelTitle.textContent = szT('download_from_link');
 
     try {
-      const res = await apiFetch(`/link/formats?url=${encodeURIComponent(url)}`);
+      const res = await apiFetch(`/link/formats?url=${encodeURIComponent(url)}&cookies=${useCookies === false ? 0 : 1}`);
       if (!res.ok) {
         let detail = szT('err_link_unsupported');
         try {
@@ -2080,7 +2113,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Reading this site's cookies needs host permission for this site. The
     // click is the user gesture Chrome wants, so ask here, once, for this host
-    // only. A refusal is fine: the fetch still runs, just without cookies.
+    // only. A refusal is fine: the fetch and the download still run, with no
+    // cookies at all for this site.
+    let useCookies = true;
     try {
       const host = new URL(url).hostname.replace(/^www\./, '');
       const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host);
@@ -2089,12 +2124,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (allowed) {
           await syncBrowserSession(host, { quiet: true });
         } else {
+          useCookies = false;
           showToast(szT('cookies_need_permission').replace('{site}', host), 'error', 6000);
         }
       }
     } catch (e) { debugLog(e); }
 
-    fetchAndRenderLinkFormats(url);
+    fetchAndRenderLinkFormats(url, useCookies);
   }
 
   linkFetchBtn?.addEventListener('click', startLinkFetch);
@@ -2104,6 +2140,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function fetchAndRenderFormats() {
     linkModeUrl = null;
+    linkModeUseCookies = true;
     dlTabAdvanced && (dlTabAdvanced.style.display = '');
     const plDlBtn = document.getElementById('playlistDownloadBtn');
     plDlBtn && (plDlBtn.style.display = '');
@@ -2405,12 +2442,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host);
             if (!isYouTube) {
               // The permission was asked for when the link was fetched; here we
-              // only refresh the cookies if it was granted.
+              // only refresh the cookies if it was granted. A refusal stands for
+              // the download too: it runs with no cookies for that site.
               const origin = `https://${host}/*`;
               const granted = chrome.permissions && chrome.permissions.contains
                 ? await chrome.permissions.contains({ origins: [origin] })
                 : false;
               if (granted) await syncBrowserSession(host, { quiet: true });
+              else linkModeUseCookies = false;
             }
           } catch (e) { debugLog(e); }
         }
@@ -2419,6 +2458,7 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.runtime.sendMessage(linkModeUrl ? {
           type: 'DOWNLOAD_LINK',
           url: linkModeUrl,
+          cookies: linkModeUseCookies ? 1 : 0,
           formatId: finalFormatId,
           title: `${f.quality_label || 'format'}.${f.ext}`,
           filename: filename,

@@ -33,6 +33,8 @@ That file is **plaintext**, readable by anything running as your user, and it is
 
 The file is read by yt-dlp, which sends those cookies to the site they belong to: to YouTube when it resolves a video, and to any other site that has entries in that file when you download from it. That is the whole purpose of the feature (a signed-in session is what makes downloads work), and it is also the reason the file is sensitive. Nothing else reads it, and SaveZone never sends it anywhere else.
 
+**When you decline a site's permission:** if you paste a link to a site other than YouTube and decline the permission Chrome asks for, that link is resolved and downloaded with no cookie file at all. The saved session is not used for it, even if the file already has cookies for that site from an earlier download, and the cookies the download itself receives are not written back into the file. The popup says which site the saved session belongs to, so a session saved for one site is never shown as a sign-in somewhere else.
+
 ## What leaves your computer
 
 Only these requests:
@@ -59,7 +61,7 @@ There is no other outbound traffic. In particular, the extension's own scripts t
 | `nativeMessaging` | Start the local engine on your computer when the popup needs it |
 | Host access to `youtube.com`, `googlevideo.com` | Read video metadata and media streams for playback and download |
 | Host access to `127.0.0.1:18743`, `localhost:18743` | Talk to the local engine, which listens only on the loopback interface |
-| Optional host access, asked per site | When you paste a link to a site other than YouTube, the extension asks Chrome for permission to read cookies on that one site, at that moment. Declining costs you nothing except cookies on that site: the download still runs. SaveZone never asks for `all_urls`, and a permission you grant covers that one host until you remove it in Chrome's extension settings |
+| Optional host access, asked per site | When you paste a link to a site other than YouTube, the extension asks Chrome for permission to read cookies on that one site, at that moment. Declining costs you nothing except cookies on that site: the link still resolves and downloads, with no cookie file used or written for that run. SaveZone never asks for `all_urls`, and a permission you grant covers that one host until you remove it in Chrome's extension settings |
 
 The engine binds to `127.0.0.1` only. It is not reachable from your network or the internet, and it requires the request header the extension sends. Web pages cannot call it: the engine only answers requests whose origin is the extension itself or youtube.com.
 

@@ -768,7 +768,7 @@ def is_transient_extract_error(exc: Exception) -> bool:
     return not any(needle in message for needle in permanent)
 
 
-def extract_link_info(url: str) -> dict:
+def extract_link_info(url: str, use_session_cookies: bool = True) -> dict:
     """Extract info for a pasted link with one retry.
 
     Guest extraction from sites like LinkedIn is flaky (rate limits, A/B
@@ -778,7 +778,9 @@ def extract_link_info(url: str) -> dict:
     last_exc: Exception | None = None
     for attempt in (1, 2):
         try:
-            with yt_dlp.YoutubeDL(get_ydl_common_opts()) as ydl:  # type: ignore[arg-type]
+            with yt_dlp.YoutubeDL(
+                get_ydl_common_opts(use_session_cookies=use_session_cookies)
+            ) as ydl:  # type: ignore[arg-type]
                 info = ydl.extract_info(url, download=False)
             if info is not None:
                 return info
@@ -865,6 +867,36 @@ def migrate_session_cookies() -> None:
             pass
     except OSError:
         pass
+
+
+def session_cookie_sites() -> list[dict]:
+    """Which sites the cookie file really holds.
+
+    One file serves every site, so the popup names what is in it instead of
+    assuming YouTube: a session saved for one site must never be shown as a
+    YouTube sign-in.
+    """
+    path = session_cookies_path()
+    if not path.is_file():
+        return []
+    counts: dict[str, int] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 7:
+                continue
+            domain = parts[0].lstrip(".").lower()
+            if not domain:
+                continue
+            counts[domain] = counts.get(domain, 0) + 1
+    except OSError:
+        return []
+    return [
+        {"site": site, "cookies": count}
+        for site, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
 
 
 def session_cookies_present() -> bool:
@@ -971,6 +1003,7 @@ def save_session_cookies(
     write_settings({
         "session_cookies_at": now,
         "session_cookies_site": body.site,
+        "session_cookies_count": saved,
         "session_cookies_signed_in": signed_in,
     })
     return {"saved": saved, "signed_in": signed_in, "site": body.site}
@@ -998,6 +1031,11 @@ def get_session_cookies(x_savezone_auth: str | None = Header(default=None)):
         "session_at": at,
         "session_stale": bool(present and (time.time() - at) > SESSION_COOKIES_MAX_AGE_S),
         "session_signed_in": bool(data.get("session_cookies_signed_in")),
+        # Which site these cookies belong to, so the popup never presents a
+        # session for one site as a YouTube sign-in.
+        "session_site": str(data.get("session_cookies_site") or "") if present else "",
+        "session_count": int(data.get("session_cookies_count") or 0) if present else 0,
+        "session_sites": session_cookie_sites() if present else [],
     }
 
 
@@ -1008,7 +1046,9 @@ def ffmpeg_available() -> bool:
         return False
 
 
-def get_ydl_common_opts(pin_android: bool = False) -> dict:
+def get_ydl_common_opts(
+    pin_android: bool = False, use_session_cookies: bool = True
+) -> dict:
     class _NullYdlLogger:
         def debug(self, _msg: str) -> None:
             return
@@ -1031,8 +1071,10 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
         "windowsfilenames": os.name == "nt",
         "trim_file_name": 150,
     }
-    if session_cookies_present():
-        # The one-button route: cookies the extension collected for us.
+    if use_session_cookies and session_cookies_present():
+        # The one-button route: cookies the extension collected for us. A run
+        # the user refused cookies for gets no cookiefile at all, so it cannot
+        # read the saved session and cannot write its own cookies back into it.
         opts["cookiefile"] = str(session_cookies_path())
     if pin_android:
         # Only for playback: format 18 (the streaming source) comes from the
@@ -1873,6 +1915,7 @@ def run_single_download(
     safe_filename: str | None,
     output_dir: Path | None = None,
     source_url: str | None = None,
+    use_session_cookies: bool = True,
 ) -> str:
     """Download one video synchronously (blocks the calling thread).
 
@@ -1914,7 +1957,10 @@ def run_single_download(
 
     def build_opts(fmt: str, with_subs: bool = True) -> dict:
         opts = {
-            **get_ydl_common_opts(pin_android=(fmt == "18" and not source_url)),
+            **get_ydl_common_opts(
+                pin_android=(fmt == "18" and not source_url),
+                use_session_cookies=use_session_cookies,
+            ),
             "format": fmt,
             "outtmpl": str(out_dir / "%(title)s.%(ext)s"),
             "quiet": True,
@@ -2095,9 +2141,14 @@ def run_single_download(
 
 @app.get("/link/formats")
 def get_link_formats(
-    url: str, x_savezone_auth: str | None = Header(default=None)
+    url: str, cookies: int = 1, x_savezone_auth: str | None = Header(default=None)
 ):
-    """Format listing for any yt-dlp-supported link (not only YouTube)."""
+    """Format listing for any yt-dlp-supported link (not only YouTube).
+
+    ``cookies=0`` lists the formats without the saved browser session: the
+    popup sends it when the user refused permission for that site, so the
+    listing cannot quietly use cookies he said no to.
+    """
     require_auth(x_savezone_auth)
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
@@ -2105,7 +2156,7 @@ def get_link_formats(
     ensure_link_allowed(url)
 
     try:
-        info = extract_link_info(url)
+        info = extract_link_info(url, use_session_cookies=bool(cookies))
     except Exception as exc:
         # One path for every failure: the plain sentence when there is one, the
         # code the popup translates when there is not, never the raw line.
@@ -2155,9 +2206,14 @@ def start_link_download(
     url: str,
     format_id: str | None = None,
     filename: str | None = None,
+    cookies: int = 1,
     x_savezone_auth: str | None = Header(default=None),
 ):
-    """Start a download for any yt-dlp-supported link."""
+    """Start a download for any yt-dlp-supported link.
+
+    ``cookies=0`` is the refusal path: no cookiefile is loaded for this run, so
+    neither the saved session nor cookies the run itself receives touch it.
+    """
     require_auth(x_savezone_auth)
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
@@ -2176,7 +2232,10 @@ def start_link_download(
     )
 
     def download_task() -> None:
-        run_single_download(dl_id, key, format_id, safe_filename, source_url=url)
+        run_single_download(
+            dl_id, key, format_id, safe_filename, source_url=url,
+            use_session_cookies=bool(cookies),
+        )
 
     threading.Thread(target=download_task, daemon=True).start()
     return {"status": "downloading", "download_id": dl_id, "renamed_old": renamed_old}

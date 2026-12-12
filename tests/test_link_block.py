@@ -132,7 +132,7 @@ def test_match_filter_refuses_adult_media():
 
 def test_link_formats_blocks_adult_url_before_extraction(env, monkeypatch):
     called = []
-    monkeypatch.setattr(server, "extract_link_info", lambda url: called.append(url) or GOOD_INFO)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: called.append(url) or GOOD_INFO)
     with TestClient(server.app) as c:
         r = c.get("/link/formats",
                   params={"url": "https://www.pornhub.com/view_video.php?viewkey=abc"},
@@ -143,7 +143,7 @@ def test_link_formats_blocks_adult_url_before_extraction(env, monkeypatch):
 
 
 def test_link_formats_blocks_subdomain(env, monkeypatch):
-    monkeypatch.setattr(server, "extract_link_info", lambda url: GOOD_INFO)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: GOOD_INFO)
     with TestClient(server.app) as c:
         r = c.get("/link/formats", params={"url": "https://de.xhamster.com/videos/x-1"}, headers=AUTH)
     assert r.status_code == 403
@@ -152,9 +152,9 @@ def test_link_formats_blocks_subdomain(env, monkeypatch):
 def test_link_formats_blocks_after_redirect(env, monkeypatch):
     """A shortener that lands on an adult site is caught after resolve_link_url."""
     monkeypatch.setattr(server, "resolve_link_url",
-                        lambda url: "https://www.pornhub.com/view_video.php?viewkey=abc")
+                        lambda url, **kwargs: "https://www.pornhub.com/view_video.php?viewkey=abc")
     called = []
-    monkeypatch.setattr(server, "extract_link_info", lambda url: called.append(url) or GOOD_INFO)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: called.append(url) or GOOD_INFO)
     with TestClient(server.app) as c:
         r = c.get("/link/formats", params={"url": "https://bit.ly/abc"}, headers=AUTH)
     assert r.status_code == 403
@@ -163,9 +163,9 @@ def test_link_formats_blocks_after_redirect(env, monkeypatch):
 
 def test_link_formats_blocks_age_limited_media(env, monkeypatch):
     """Clean-looking host, but yt-dlp says the media is adult."""
-    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url, **kwargs: url)
     monkeypatch.setattr(server, "extract_link_info",
-                        lambda url: dict(GOOD_INFO, age_limit=18))
+                        lambda url, **kwargs: dict(GOOD_INFO, age_limit=18))
     with TestClient(server.app) as c:
         r = c.get("/link/formats", params={"url": "https://clips.example.com/watch/abc"}, headers=AUTH)
     assert r.status_code == 403
@@ -173,9 +173,9 @@ def test_link_formats_blocks_age_limited_media(env, monkeypatch):
 
 
 def test_link_formats_blocks_adult_extractor(env, monkeypatch):
-    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url, **kwargs: url)
     monkeypatch.setattr(server, "extract_link_info",
-                        lambda url: dict(GOOD_INFO, extractor_key="PornHub"))
+                        lambda url, **kwargs: dict(GOOD_INFO, extractor_key="PornHub"))
     with TestClient(server.app) as c:
         r = c.get("/link/formats", params={"url": "https://clips.example.com/watch/abc"}, headers=AUTH)
     assert r.status_code == 403
@@ -195,7 +195,7 @@ def test_link_start_blocks_adult_url(env, monkeypatch):
 
 def test_link_start_blocks_after_redirect(env, monkeypatch):
     monkeypatch.setattr(server, "resolve_link_url",
-                        lambda url: "https://www.xnxx.com/video-123/x")
+                        lambda url, **kwargs: "https://www.xnxx.com/video-123/x")
     started = []
     monkeypatch.setattr(server, "run_single_download", lambda *a, **k: started.append(a))
     with TestClient(server.app) as c:
@@ -207,7 +207,7 @@ def test_link_start_blocks_after_redirect(env, monkeypatch):
 def test_link_rejects_private_hosts(env, monkeypatch):
     """Loopback, link-local and internal hosts never reach yt-dlp (SSRF)."""
     called = []
-    monkeypatch.setattr(server, "extract_link_info", lambda url: called.append(url) or GOOD_INFO)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: called.append(url) or GOOD_INFO)
     for url in ["http://127.0.0.1:18743/ping",
                 "http://169.254.169.254/latest/meta-data/",
                 "http://localhost/",
@@ -219,8 +219,8 @@ def test_link_rejects_private_hosts(env, monkeypatch):
 
 
 def test_clean_link_still_works(env, monkeypatch):
-    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
-    monkeypatch.setattr(server, "extract_link_info", lambda url: GOOD_INFO)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url, **kwargs: url)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: GOOD_INFO)
     with TestClient(server.app) as c:
         r = c.get("/link/formats", params={"url": "https://clips.example.com/watch/abc"}, headers=AUTH)
     assert r.status_code == 200
@@ -269,7 +269,7 @@ def test_match_filter_blocks_adult_webpage_url():
 
 
 def test_link_formats_blocks_generic_result_with_adult_url(env, monkeypatch):
-    monkeypatch.setattr(server, "extract_link_info", lambda url: dict(GENERIC_ADULT_INFO))
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **kwargs: dict(GENERIC_ADULT_INFO))
     client = TestClient(server.app)
     r = client.get("/link/formats", params={"url": "https://example.com/watch"}, headers=AUTH)
     assert r.status_code == 403

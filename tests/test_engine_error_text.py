@@ -36,7 +36,7 @@ def test_the_bot_check_is_a_code_on_the_link_path_too(env):
 
 
 def test_formats_endpoint_answers_with_the_code(env, monkeypatch):
-    def boom(url):
+    def boom(url, **kwargs):
         raise RuntimeError(BOT_CHECK)
 
     class FakeYDL:
@@ -95,7 +95,7 @@ def test_a_cleaned_extractor_line_keeps_no_url(env):
 
 
 def test_link_formats_cleans_an_unclassified_failure(env, monkeypatch):
-    def boom(url):
+    def boom(url, **kwargs):
         raise RuntimeError(
             "ERROR: [vimeo] 1: Odd failure at https://vimeo.com/x. See https://example.com"
         )

@@ -173,3 +173,96 @@ def test_the_engine_says_when_the_session_is_old_enough_to_refresh(env, monkeypa
     monkeypatch.setattr(server.time, "time", lambda: later)
     stale = client.get("/settings/session-cookies", headers=AUTH).json()
     assert stale["session_stale"] is True, "the popup only refreshes after this limit"
+
+
+# ── a refused site is downloaded with no cookies at all ──────────────────
+
+
+def test_a_refused_site_gets_no_cookiefile_even_when_one_is_saved(env, client):
+    """The reviewer's point: a refusal must not quietly fall back to the
+    session already on disk."""
+    client.post("/settings/session-cookies", json={"cookies": COOKIES}, headers=AUTH)
+    assert server.get_ydl_common_opts()["cookiefile"] == str(server.session_cookies_path())
+
+    refused = server.get_ydl_common_opts(use_session_cookies=False)
+    assert "cookiefile" not in refused, "a refused run loads no cookie file at all"
+    assert "cookiesfrombrowser" not in refused
+
+
+def test_the_link_format_listing_honours_the_cookie_flag(env, client, monkeypatch):
+    seen = {}
+
+    def fake_extract(url, use_session_cookies=True):
+        seen["use_session_cookies"] = use_session_cookies
+        return {"title": "clip", "formats": [{"format_id": "mp4", "ext": "mp4"}]}
+
+    monkeypatch.setattr(server, "extract_link_info", fake_extract)
+    monkeypatch.setattr(server, "ensure_link_allowed", lambda url: None)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+    monkeypatch.setattr(server, "is_adult_result", lambda info: False)
+
+    client.get("/link/formats?url=https://example.com/a.mp4&cookies=0", headers=AUTH)
+    assert seen["use_session_cookies"] is False
+    client.get("/link/formats?url=https://example.com/a.mp4", headers=AUTH)
+    assert seen["use_session_cookies"] is True, "the default is unchanged"
+
+
+def test_the_link_download_honours_the_cookie_flag(env, client, monkeypatch):
+    seen = {}
+
+    def fake_run(dl_id, key, format_id, safe_filename, output_dir=None,
+                 source_url=None, use_session_cookies=True):
+        seen["use_session_cookies"] = use_session_cookies
+        return "finished"
+
+    monkeypatch.setattr(server, "run_single_download", fake_run)
+    monkeypatch.setattr(server, "ensure_link_allowed", lambda url: None)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+
+    res = client.get("/link/start?url=https://example.com/a.mp4&format_id=mp4&cookies=0", headers=AUTH)
+    assert res.status_code == 200
+    for _ in range(50):
+        if "use_session_cookies" in seen:
+            break
+        import time as _time
+        _time.sleep(0.02)
+    assert seen["use_session_cookies"] is False
+
+
+# ── the popup names the site the session belongs to ──────────────────────
+
+
+def test_the_settings_report_which_site_the_session_belongs_to(env, client):
+    client.post("/settings/session-cookies",
+                json={"site": "vimeo.com",
+                      "cookies": [dict(COOKIES[1], name="vimeo_session",
+                                       domain=".vimeo.com")]}, headers=AUTH)
+    body = client.get("/settings/session-cookies", headers=AUTH).json()
+    assert body["session"] is True
+    assert body["session_signed_in"] is False, "a non-YouTube session is not a YouTube sign-in"
+    assert body["session_site"] == "vimeo.com"
+    assert [s["site"] for s in body["session_sites"]] == ["vimeo.com"]
+    assert body["session_count"] == 1
+
+
+def test_the_session_sites_list_what_the_file_really_holds(env, client):
+    client.post("/settings/session-cookies", json={"cookies": COOKIES}, headers=AUTH)
+    client.post("/settings/session-cookies",
+                json={"site": "vimeo.com",
+                      "cookies": [dict(COOKIES[1], name="vimeo_session",
+                                       domain=".vimeo.com")]}, headers=AUTH)
+    body = client.get("/settings/session-cookies", headers=AUTH).json()
+    sites = {s["site"]: s["cookies"] for s in body["session_sites"]}
+    youtube_lines = sum(n for site, n in sites.items() if site.endswith("youtube.com"))
+    assert youtube_lines == 3, "the earlier site's cookies are still in the file"
+    assert sites.get("vimeo.com") == 1
+    assert body["session_site"] == "vimeo.com", "the last site written is reported as such"
+
+
+def test_clearing_the_session_reports_no_sites(env, client):
+    client.post("/settings/session-cookies", json={"cookies": COOKIES}, headers=AUTH)
+    client.post("/settings/session-cookies/clear", headers=AUTH)
+    body = client.get("/settings/session-cookies", headers=AUTH).json()
+    assert body["session"] is False
+    assert body["session_site"] == ""
+    assert body["session_sites"] == []

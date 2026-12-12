@@ -37,7 +37,7 @@ ok(/async function startLinkFetch\(\)/.test(popup), 'the fetch handler is async 
 const fetchBlock = popup.slice(popup.indexOf('async function startLinkFetch()'), popup.indexOf('async function fetchAndRenderFormats()'));
 ok(/await ensureSitePermission\(host\)/.test(fetchBlock), 'the permission is asked inside the click');
 ok(/cookies_need_permission/.test(fetchBlock), 'a refusal is explained');
-ok(/fetchAndRenderLinkFormats\(url\);\s*\n\s*\}/.test(fetchBlock), 'the fetch still runs after a refusal');
+ok(/fetchAndRenderLinkFormats\(url, useCookies\);\s*\n\s*\}/.test(fetchBlock), 'the fetch still runs after a refusal');
 
 // 4. The prompt happens once, at the fetch click; the download path only
 //    uses what was granted.
@@ -53,5 +53,39 @@ ok(/if \(await sessionNeedsRefresh\(\)\) syncBrowserSession/.test(popup),
    'the popup-open refresh is gated by it');
 ok(/sessionSyncEnabled && await sessionNeedsRefresh\(\)/.test(popup),
    'the batch refresh is gated by it');
+
+// 6. A refusal is not just a message: that link is fetched and downloaded
+//    with no cookies at all, so a saved session for the site is never used
+//    behind the user's back.
+ok(/let useCookies = true;/.test(fetchBlock), 'the fetch starts out allowed to use cookies');
+ok(/useCookies = false;/.test(fetchBlock), 'a refusal turns cookies off for this link');
+ok(/fetchAndRenderLinkFormats\(url, useCookies\)/.test(fetchBlock), 'the decision is passed to the fetch');
+ok(/linkModeUseCookies = useCookies !== false;/.test(popup), 'link mode remembers the decision');
+ok(/\/link\/formats\?url=\$\{encodeURIComponent\(url\)\}&cookies=\$\{useCookies === false \? 0 : 1\}/.test(popup),
+   'the format listing carries the cookie decision to the engine');
+ok(/cookies: linkModeUseCookies \? 1 : 0,/.test(popup), 'the download carries it too');
+ok(/else linkModeUseCookies = false;/.test(popup),
+   'a permission missing at download time also turns cookies off');
+
+const background = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
+ok(/params\.set\('cookies', cookies === 0 \|\| cookies === false \? '0' : '1'\)/.test(background),
+   'the background passes the decision to the engine');
+
+// 7. The words match the behaviour.
+const i18n = fs.readFileSync(path.join(root, 'i18n.js'), 'utf8');
+const refusalLine = (i18n.match(/cookies_need_permission: '([^']*)'/) || [])[1] || '';
+ok(/no cookies at all/.test(refusalLine), 'the refusal text says no cookies are used at all');
+ok(/saved session is not used/.test(refusalLine), 'and that the saved session is not used for it');
+
+// 8. The session status names its site instead of assuming YouTube.
+ok(/session_ok: 'Session in use: \{n\} cookies from \{site\}\./.test(i18n),
+   'the session status names the site');
+ok(/session_in_use: 'Session in use: \{n\} cookies from \{site\}\./.test(i18n),
+   'the panel has a per-site line');
+const anonymousLine = (i18n.match(/session_anonymous: '([^']*)'/) || [])[1] || '';
+ok(/\{site\}/.test(anonymousLine) && !/YouTube/.test(anonymousLine),
+   'the not-signed-in line names the site and never says YouTube');
+ok(/refreshSessionStatus/.test(popup), 'the panel asks the engine which sites the session holds');
+ok(/data\.session_sites/.test(popup), 'and lists the sites the file really holds');
 
 console.log(`cookie permission and refresh: ${pass} checks passed`);

@@ -719,11 +719,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   else if (message.type === 'DOWNLOAD_LINK') {
-    const { url, formatId, filename } = message;
+    const { url, formatId, filename, cookies } = message;
     const params = new URLSearchParams();
     params.set('url', url);
     if (formatId != null) params.set('format_id', formatId);
     if (filename) params.set('filename', filename);
+    // A link the user refused cookies for is downloaded with no cookiefile at
+    // all, so the saved session for that site is not used for it.
+    params.set('cookies', cookies === 0 || cookies === false ? '0' : '1');
 
     apiFetch(`/link/start?${params.toString()}`)
       .then(r => r.json())
