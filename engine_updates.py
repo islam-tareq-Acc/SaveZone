@@ -167,6 +167,26 @@ def backup_path(version: str | None) -> Path:
     return settings_dir() / "ytdlp_backup" / (version or "unknown")
 
 
+def dist_info_backup_path(version: str | None) -> Path:
+    return settings_dir() / "ytdlp_backup" / f"{version or 'unknown'}-dist-info"
+
+
+def dist_info_dirs() -> list[Path]:
+    """The yt_dlp-*.dist-info folders pip wrote next to the package.
+
+    Restoring the package without these leaves the metadata reporting the
+    version that was just rolled back: /ping then lies and the next check
+    decides it is up to date and never tries again.
+    """
+    source = package_dir()
+    if not source:
+        return []
+    try:
+        return sorted(p for p in source.parent.glob("yt_dlp-*.dist-info") if p.is_dir())
+    except OSError:
+        return []
+
+
 def save_backup(version: str | None) -> Path | None:
     """Copy the installed package aside so a bad release can be undone offline."""
     source = package_dir()
@@ -178,10 +198,66 @@ def save_backup(version: str | None) -> Path | None:
             shutil.rmtree(target)
         shutil.copytree(source, target)
         log_event("backup", f"saved yt-dlp {version} to {target}")
+    except OSError as exc:
+        log_event("backup", f"could not save a copy of yt-dlp {version}: {exc}")
+        return None
+
+    infos = dist_info_dirs()
+    info_target = dist_info_backup_path(version)
+    try:
+        if info_target.exists():
+            shutil.rmtree(info_target)
+        info_target.mkdir(parents=True, exist_ok=True)
+        for info in infos:
+            shutil.copytree(info, info_target / info.name, dirs_exist_ok=True)
+        if infos:
+            log_event("backup", f"saved {len(infos)} metadata folder(s) for yt-dlp {version}")
         return target
     except OSError as exc:
         log_event("backup", f"could not save a copy of yt-dlp {version}: {exc}")
         return None
+
+
+def restore_dist_info(version: str) -> bool:
+    """Put the matching yt_dlp-*.dist-info back where pip looks for it."""
+    saved = dist_info_backup_path(version)
+    parent = (package_dir() or Path("/nonexistent")).parent
+    if not saved.is_dir() or not parent.is_dir():
+        return False
+    try:
+        for existing in parent.glob("yt_dlp-*.dist-info"):
+            shutil.rmtree(existing, ignore_errors=True)
+        restored = 0
+        for info in saved.iterdir():
+            if info.is_dir():
+                shutil.copytree(info, parent / info.name, dirs_exist_ok=True)
+                restored += 1
+        if restored:
+            log_event("rollback", f"restored {restored} metadata folder(s) for yt-dlp {version}")
+            return True
+        return False
+    except OSError as exc:
+        log_event("rollback", f"could not restore yt-dlp {version} metadata: {exc}")
+        return False
+
+
+def reinstall_metadata(version: str, timeout: float = 600.0) -> bool:
+    """Last resort: pip rewrites both the files and the metadata record."""
+    command = [
+        sys.executable, "-m", "pip", "install", "--force-reinstall", "--no-input",
+        "--disable-pip-version-check", f"yt-dlp=={version}",
+    ]
+    log_event("rollback", " ".join(command))
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log_event("rollback", f"pip could not run: {exc}")
+        return False
+    if result.returncode != 0:
+        tail = [line[:200] for line in (result.stderr or result.stdout or "").strip().splitlines()[-3:]]
+        log_event("rollback", f"pip failed ({result.returncode}): {' / '.join(tail)}")
+        return False
+    return True
 
 
 def restore_backup(version: str | None = None) -> str | None:
@@ -200,6 +276,11 @@ def restore_backup(version: str | None = None) -> str | None:
         shutil.copytree(source, target, dirs_exist_ok=True)
         importlib.invalidate_caches()
         log_event("rollback", f"restored yt-dlp {version} from {source}")
+        if not restore_dist_info(version):
+            # No saved metadata to put back: let pip rewrite the record so the
+            # version it reports matches the files that are actually there.
+            log_event("rollback", f"no saved metadata for yt-dlp {version}; asking pip to rewrite it")
+            threading.Thread(target=reinstall_metadata, args=(version,), daemon=True).start()
         return version
     except OSError as exc:
         log_event("rollback", f"could not restore yt-dlp {version}: {exc}")
@@ -235,7 +316,13 @@ def verify(version: str, timeout: float = 120.0) -> bool:
         log_event("verify", f"could not run the check: {exc}")
         return False
     reported = (result.stdout or "").strip()
-    if result.returncode != 0 or reported != version:
+    # PyPI calls a release "2026.12.6" and the module can report "2026.12.06".
+    # Comparing the strings made a good install look broken, so every release
+    # with a single-digit month or day was installed and rolled straight back.
+    same_release = bool(parse_version(reported)) and (
+        parse_version(reported) == parse_version(version)
+    )
+    if result.returncode != 0 or not same_release:
         log_event(
             "verify",
             f"yt-dlp {version} did not pass its check (exit {result.returncode}, said {reported or 'nothing'})",
@@ -328,6 +415,27 @@ def note_extraction_failure(video_id: str = "") -> str | None:
     # offline, so a failure here changes nothing the user can see.
     threading.Thread(target=lambda: install(previous), daemon=True).start()
     return restored or previous
+
+
+def clear_pending_restart_on_start() -> bool:
+    """After a restart on the new version there is nothing left to finish.
+
+    Without this the popup says "restart to finish the update" forever: the
+    flag was only ever cleared by a rollback.
+    """
+    with _LOCK:
+        state = read_state()
+        if not state.get("pending_restart"):
+            return False
+        running = installed_version()
+        wanted = state.get("current")
+        if not parse_version(running) or parse_version(running) != parse_version(wanted):
+            return False
+        state["pending_restart"] = False
+        state["restarted_at"] = time.time()
+        write_state(state)
+        log_event("restart", f"yt-dlp {running} is running; the update is finished")
+        return True
 
 
 def state_summary() -> dict:

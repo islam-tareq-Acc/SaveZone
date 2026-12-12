@@ -1,5 +1,13 @@
 > Numbering: the version stays 1.1.0, in this build and in the upstream branch. Changes do not bump it.
 
+# The review's five items 1.1.0, 12 December 2026
+
+- verify() compared the release string PyPI reports with the one the module reports. PyPI says 2026.12.6, the module says 2026.12.06, so every release with a single-digit month or day was installed and rolled straight back. It now compares the parsed numbers, and a test covers exactly that pair.
+- A rollback put yt_dlp/ back but left yt_dlp-*.dist-info from the new release, so the metadata still reported the version that had just been removed: /ping lied and the next check decided it was up to date and never tried again. The backup now carries the metadata folder too, the rollback replaces it, and if a backup has no metadata (an older one) pip is asked to rewrite the record. Tested by checking what importlib.metadata reports after a simulated rollback, and what the next check decides.
+- The popup said "restart to finish the update" forever, because pending_restart was only ever cleared by a rollback. The engine now clears it at startup when the version it is running is the one that was installed, with a test for both directions.
+- PRIVACY.md claimed there was no other outbound traffic while the engine was calling PyPI at startup and every 24 hours and installing updates. It now lists that traffic, what it contains, the opt-out (SAVEZONE_NO_UPDATE_CHECK=1), and the fact that a rollback is local. Both READMEs describe the automatic update instead of telling people to do it by hand.
+- sounds/ and tests/test_sounds_off.js are out of this branch, and the CI node --check runs over every JS file again. The parked work is kept on the sounds-parked branch and in savezone-sounds-parked.tar.gz; the file that the exclusion was hiding, sounds/background_sounds.js, does not parse on its own, which is why it could not stay.
+
 # A stale player is refreshed, not blamed on him 1.1.0, 12 December 2026
 
 - "Server returned 400: {"detail":"The page needs to be reloaded"}" is gone. YouTube sends that answer when the player data it was handed is out of date, and the popup was printing the engine's raw reply.

@@ -181,6 +181,9 @@ if _persisted_path is not None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A restart on the version that was just installed finishes the update; the
+    # popup stops saying "restart to finish the update" from here.
+    engine_updates.clear_pending_restart_on_start()
     # Background only: a slow or offline PyPI never delays the first request.
     engine_updates.start_background_updater()
     yield

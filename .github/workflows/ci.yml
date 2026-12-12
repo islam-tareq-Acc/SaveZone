@@ -27,7 +27,6 @@ jobs:
             -not -path "./.git/*" \
             -not -path "./.zcode/*" \
             -not -path "./node_modules/*" \
-            -not -path "./sounds/*" \
             -print0)
           for f in "${files[@]}"; do
             echo "checking $f"

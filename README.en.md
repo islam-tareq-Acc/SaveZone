@@ -132,7 +132,7 @@ Full policy: [PRIVACY.md](PRIVACY.md).
   - Install `uv` yourself, or
   - Bootstrap it:
     - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
-- Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). Update the pinned `yt-dlp` and restart the engine:
+- Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). The engine keeps `yt-dlp` current on its own: it checks PyPI at startup and every 24 hours, installs a newer release, checks that it imports and reports the right version, and puts the previous copy back if it does not. When an update lands, the popup says a restart finishes it, and the restart clears that message. If you would rather do it by hand, or you are offline, pin the version yourself and restart the engine:
 
   Mac/Linux:
   ```bash
@@ -141,6 +141,8 @@ Full policy: [PRIVACY.md](PRIVACY.md).
   ```
 
   Windows: bump the `yt-dlp` pin in `requirements-windows.txt`, run `SETUP_Windows.cmd` again, then `START_SaveZone.cmd`.
+
+  To switch the automatic update off, start the engine with `SAVEZONE_NO_UPDATE_CHECK=1`; it then only reports when the installed downloader is getting old.
 
   Until an update lands, the engine falls back to the best available source (usually 360p), so a download usually still completes at lower quality. It can still fail if every source is blocked (with ffmpeg audio extraction for audio-only requests).
 - Downloads not starting: confirm the engine is running and check `engine.log` (firewall/antivirus can block localhost on some systems).

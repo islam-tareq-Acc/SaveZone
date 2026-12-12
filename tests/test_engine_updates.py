@@ -184,3 +184,137 @@ def test_restore_overwrites_a_directory_it_cannot_delete(tmp_path, monkeypatch):
 
     assert engine_updates.restore_backup() == "2026.10.21"
     assert (package / "version.py").read_text(encoding="utf-8") == "old"
+
+
+# ── the two bugs the review found ────────────────────────────────────────
+
+
+class _FakeRun:
+    def __init__(self, stdout, returncode=0):
+        self.stdout = stdout
+        self.stderr = ""
+        self.returncode = returncode
+
+
+def test_verify_compares_versions_not_strings(monkeypatch, settings):
+    """PyPI says 2026.12.6, the module says 2026.12.06: the same release.
+
+    Comparing the strings made every single-digit month or day look broken, so
+    a good install was rolled straight back.
+    """
+    monkeypatch.setattr(
+        engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("2026.12.06\n")
+    )
+    assert engine_updates.verify("2026.12.6") is True
+    assert engine_updates.verify("2026.12.06") is True
+
+
+def test_verify_still_rejects_a_different_release(monkeypatch, settings):
+    monkeypatch.setattr(
+        engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("2026.10.26\n")
+    )
+    assert engine_updates.verify("2026.12.6") is False
+
+
+def test_verify_rejects_a_failed_import(monkeypatch, settings):
+    monkeypatch.setattr(
+        engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("", returncode=1)
+    )
+    assert engine_updates.verify("2026.12.6") is False
+
+
+def _fake_site_packages(tmp_path, package_version="2026.10.26", info_version="2026.10.26"):
+    site = tmp_path / "site-packages"
+    package = site / "yt_dlp"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("version = '1'\n", encoding="utf-8")
+    info = site / f"yt_dlp-{info_version}.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Version: {info_version}\n", encoding="utf-8")
+    return site, package, info
+
+
+def test_the_backup_carries_the_metadata_too(tmp_path, monkeypatch):
+    site, package, info = _fake_site_packages(tmp_path)
+    monkeypatch.setattr(engine_updates, "package_dir", lambda: package)
+    assert engine_updates.save_backup("2026.10.26")
+    saved = engine_updates.dist_info_backup_path("2026.10.26")
+    assert (saved / info.name / "METADATA").is_file(), "the dist-info is saved with the package"
+
+
+def test_a_rollback_restores_the_metadata_the_review_flagged(tmp_path, monkeypatch):
+    """Restoring only yt_dlp/ left the metadata claiming the new version, so
+    /ping lied and the next check thought it was up to date and never retried."""
+    site, package, info = _fake_site_packages(tmp_path)
+    monkeypatch.setattr(engine_updates, "package_dir", lambda: package)
+    engine_updates.save_backup("2026.10.26")
+
+    # A newer release is installed: new files, new metadata.
+    (package / "__init__.py").write_text("version = '2'\n", encoding="utf-8")
+    info.rename(site / "yt_dlp-2026.12.6.dist-info")
+    (site / "yt_dlp-2026.12.6.dist-info" / "METADATA").write_text(
+        "Version: 2026.12.6\n", encoding="utf-8"
+    )
+
+    restored = engine_updates.restore_backup("2026.10.26")
+    assert restored == "2026.10.26"
+    assert (package / "__init__.py").read_text(encoding="utf-8") == "version = '1'\n"
+    assert (
+        site / "yt_dlp-2026.10.26.dist-info" / "METADATA"
+    ).read_text(encoding="utf-8") == "Version: 2026.10.26\n"
+    assert not (site / "yt_dlp-2026.12.6.dist-info").exists(), (
+        "the new metadata is gone, not left behind"
+    )
+
+
+def test_a_rollback_without_saved_metadata_asks_pip(tmp_path, monkeypatch):
+    site, package, info = _fake_site_packages(tmp_path)
+    monkeypatch.setattr(engine_updates, "package_dir", lambda: package)
+    engine_updates.save_backup("2026.10.26")
+    import shutil as _shutil
+
+    _shutil.rmtree(engine_updates.dist_info_backup_path("2026.10.26"))
+
+    asked = []
+    monkeypatch.setattr(
+        engine_updates,
+        "reinstall_metadata",
+        lambda version, **k: asked.append(version) or True,
+    )
+    engine_updates.restore_backup("2026.10.26")
+    for _ in range(100):
+        if asked:
+            break
+        engine_updates.time.sleep(0.02)
+    assert asked == ["2026.10.26"], "pip is asked to rewrite the record"
+
+
+# ── the popup must stop saying "restart to finish the update" ────────────
+
+
+def test_a_restart_on_the_new_version_finishes_the_update(monkeypatch, settings):
+    engine_updates.write_state({
+        "current": "2026.12.6", "previous": "2026.10.26",
+        "pending_restart": True, "last_result": "updated",
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.06")
+    assert engine_updates.clear_pending_restart_on_start() is True
+    state = read_state(settings)
+    assert state["pending_restart"] is False
+    assert state["restarted_at"]
+
+
+def test_a_restart_on_the_old_version_leaves_the_flag(monkeypatch, settings):
+    engine_updates.write_state({
+        "current": "2026.12.6", "previous": "2026.10.26",
+        "pending_restart": True, "last_result": "updated",
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
+    assert engine_updates.clear_pending_restart_on_start() is False
+    assert read_state(settings)["pending_restart"] is True
+
+
+def test_nothing_to_clear_when_no_update_is_pending(monkeypatch, settings):
+    engine_updates.write_state({"current": "2026.12.6", "pending_restart": False})
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
+    assert engine_updates.clear_pending_restart_on_start() is False

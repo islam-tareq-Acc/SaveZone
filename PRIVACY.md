@@ -32,7 +32,11 @@ Only these requests:
 2. **Links you paste in.** If you use the "download from a link" field, the engine fetches that URL through yt-dlp, exactly as a command-line download would.
 3. **Thumbnails.** The popup and the floating player load video thumbnails from YouTube's image host so the interface can show them.
 
-There is no other outbound traffic. In particular, the extension's own scripts talk only to the local engine at `127.0.0.1:18743`; there is no call to any developer-owned or third-party service, and no usage data is collected, sold or shared.
+4. **Keeping the downloader current.** The engine asks PyPI for the latest `yt-dlp` version at startup and again every 24 hours, and when a newer release exists it installs it with `pip` so downloads keep working as YouTube changes. Both are plain HTTPS requests to `pypi.org` and its file host: a version query, then the wheel for the `yt-dlp` package itself. No identifier from SaveZone is attached, nothing about you or your downloads is sent, and the update is the same package you would install yourself. To turn it off, set the environment variable `SAVEZONE_NO_UPDATE_CHECK=1` before starting the engine; it then never contacts PyPI and only reports when the installed downloader is getting old.
+
+Rolling a bad release back is done entirely on your machine from a copy SaveZone keeps in its settings folder. It needs no network.
+
+There is no other outbound traffic. In particular, the extension's own scripts talk only to the local engine at `127.0.0.1:18743`; there is no call to any developer-owned or third-party service, no analytics and no crash reporting, and no usage data is collected, sold or shared.
 
 ## Permissions and why each one exists
 
