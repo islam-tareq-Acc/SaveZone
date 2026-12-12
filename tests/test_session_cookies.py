@@ -396,3 +396,61 @@ def test_one_failing_entry_does_not_stop_the_batch(env, client, monkeypatch):
     assert statuses == ["done", "error", "done"], f"one failure must not stop the rest: {statuses}"
     assert batch["entries"][1]["error"] == "gone", "the failure is reported on its own entry"
     assert batch["stats"] == {"done": 2, "failed": 1, "total": 3}
+
+
+# ── /stream never answers 400 without a code ─────────────────────────────
+
+
+def test_stream_rejects_a_bad_video_id_with_a_code(env, client):
+    res = client.get("/stream/not-a-video-id", headers=AUTH)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "INVALID_VIDEO_ID", "the page renders codes, not sentences"
+
+
+def test_stream_says_when_nothing_is_playable(env, client, monkeypatch):
+    def boom(video_id):
+        raise server.NoPlayableAudioError(video_id, attempts=[], last_error=None)
+
+    monkeypatch.setattr(server, "_extract_info_for_stream", boom)
+    res = client.get("/stream/aqz-KE-bpKQ", headers=AUTH)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "STREAM_NO_AUDIO"
+
+
+def test_stream_keeps_its_reason_codes(env, client, monkeypatch):
+    def bot(video_id):
+        raise RuntimeError("Sign in to confirm you're not a bot")
+
+    monkeypatch.setattr(server, "_extract_info_for_stream", bot)
+    res = client.get("/stream/aqz-KE-bpKQ", headers=AUTH)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "SIGN_IN_REQUIRED", "a known reason keeps its code"
+
+
+def test_stream_never_answers_with_a_bare_sentence(env, client, monkeypatch):
+    def weird(video_id):
+        raise RuntimeError("something odd happened in a very specific way")
+
+    monkeypatch.setattr(server, "_extract_info_for_stream", weird)
+    res = client.get("/stream/aqz-KE-bpKQ", headers=AUTH)
+    assert res.status_code == 400
+    detail = res.json()["detail"]
+    assert detail.startswith("STREAM_FAILED"), f"an unclassifiable failure still carries a code, got {detail!r}"
+    assert "very specific way" in detail, "and the sentence is kept for the page's retry and wording"
+
+
+# ── an audio request never saves a video ────────────────────────────────
+
+
+def test_an_audio_batch_never_falls_back_to_a_video_file():
+    selector = server.batch_format_selector("audio", None)
+    assert "bestaudio" in selector
+    assert "/best" not in selector.replace("bestaudio", ""), (
+        f"an audio batch must not fall back to a complete video: {selector!r}"
+    )
+
+
+def test_a_bestaudio_request_stays_audio_only():
+    source = open(server.__file__, encoding="utf-8").read()
+    assert 'format_id = "bestaudio[ext=m4a]/bestaudio"' in source
+    assert '"bestaudio[ext=m4a]/bestaudio/best"' not in source

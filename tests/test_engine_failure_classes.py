@@ -104,7 +104,7 @@ def test_stream_endpoint_returns_the_clear_message(client, monkeypatch):
     server._stream_url_cache.clear()
     response = client.get(f"/stream/{VIDEO}", headers=H)
     assert response.status_code == 400
-    assert response.json()["detail"] == "This video is private."
+    assert response.json()["detail"].endswith("This video is private.")
 
 
 def test_missing_auth_is_401_not_a_crash(client):

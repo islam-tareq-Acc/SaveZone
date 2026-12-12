@@ -189,9 +189,14 @@ def test_audio_fallback_keeps_extract_audio_with_subtitles(env, monkeypatch):
     monkeypatch.setattr(server.yt_dlp, "YoutubeDL", Boom)
     dl_id, _ = server.begin_download_entry("abcdefghijk", "140", "a.m4a")
     server.run_single_download(dl_id, "abcdefghijk", "140", "a.m4a")
-    assert "postprocessors" not in seen[1] or seen[1]["postprocessors"] == []
-    keys = [p["key"] for p in seen[2]["postprocessors"]]
-    assert keys == ["FFmpegExtractAudio", "FFmpegSubtitlesConvertor"]
+    # An audio request always ends as audio: extraction is on in every
+    # attempt, and the subtitle pass is added on top of it, never instead.
+    first = [p["key"] for p in seen[0]["postprocessors"]]
+    assert first == ["FFmpegExtractAudio", "FFmpegSubtitlesConvertor"]
+    second = [p["key"] for p in seen[1]["postprocessors"]]
+    assert second == ["FFmpegExtractAudio"], "the retry without subtitles keeps the audio extraction"
+    third = [p["key"] for p in seen[2]["postprocessors"]]
+    assert third == ["FFmpegExtractAudio", "FFmpegSubtitlesConvertor"]
 
 
 def test_windows_picker_command_is_encoded_and_sta(monkeypatch):

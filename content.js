@@ -863,6 +863,21 @@ let preferredAudioLang = null;
       hint: 'Reloading the page reconnects it. Nothing is wrong with the engine.',
       action: 'reload'
     },
+    STREAM_NO_AUDIO: {
+      title: 'No audio SaveZone can play',
+      message: 'The engine read this video, but nothing in it could be streamed as audio. That is what YouTube answers when every audio format it offers is blocked for this connection.',
+      hint: 'Try again in a moment. If it keeps happening, press "Use my browser session" in SaveZone.'
+    },
+    STREAM_FAILED: {
+      title: 'Audio mode could not start',
+      message: 'The engine reached YouTube for this video but could not prepare a stream.',
+      hint: 'Try again in a moment. If it keeps happening, reload the page.'
+    },
+    INVALID_VIDEO_ID: {
+      title: 'SaveZone could not read this video',
+      message: 'The video id on this page was not one the engine accepts.',
+      hint: 'Reload the page and try again.'
+    },
     UNKNOWN_ERROR: {
       title: 'Audio mode could not start',
       message: 'The local engine could not prepare the audio for this video.',

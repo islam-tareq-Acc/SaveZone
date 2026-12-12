@@ -263,6 +263,9 @@ function translateEngineError(text) {
     case 'NO_FFMPEG': return szT('err_no_ffmpeg');
     case 'RATE_LIMITED': return szT('err_rate_limited');
     case 'PAGE_STALE': return szT('err_page_stale');
+    case 'STREAM_NO_AUDIO': return szT('err_stream_no_audio');
+    case 'INVALID_VIDEO_ID': return szT('err_bad_video_id');
+    case 'STREAM_FAILED': return szT('err_unknown');
     case 'UNKNOWN_ERROR': return szT('err_unknown');
     case 'ADULT_BLOCKED': return szT('err_link_adult');
     default: return cleanEngineText(String(text));

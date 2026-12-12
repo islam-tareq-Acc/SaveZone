@@ -126,7 +126,7 @@ def test_stream_reports_a_clear_error_when_no_audio_format_exists(monkeypatch, c
     response = client.get(f"/stream/{VIDEO}", headers=H)
     assert response.status_code == 400
     detail = response.json()["detail"]
-    assert detail.startswith("No audio format found for this video")
+    assert detail == "STREAM_NO_AUDIO"
     assert len(calls) == len(server.PLAYBACK_CLIENT_ATTEMPTS) + 1, "every client, then one resolved attempt"
 
 
@@ -203,7 +203,7 @@ def test_stream_ignores_a_resolved_manifest(monkeypatch, client):
 
     response = client.get(f"/stream/{VIDEO}", headers=H)
     assert response.status_code == 400
-    assert response.json()["detail"].startswith("No audio format found for this video")
+    assert response.json()["detail"] == "STREAM_NO_AUDIO"
 
 
 def test_client_retryable_classification():

@@ -121,10 +121,12 @@ def test_playlist_cache_expires():
 
 # ── download selectors keep a last resort ────────────────────────────────
 
-def test_batch_audio_selector_has_a_last_resort():
+def test_batch_audio_selector_stays_audio_only():
     selector = server.batch_format_selector("audio", None)
     assert selector.startswith("bestaudio[ext=m4a]/bestaudio")
-    assert selector.endswith("/best"), "a video without m4a or opus still has to download"
+    assert "/best" not in selector.replace("bestaudio", ""), (
+        "an audio batch must fail honestly rather than save a video file"
+    )
     assert "bestvideo+bestaudio" in server.batch_format_selector("video", None)
     assert server.batch_format_selector("audio", "251") == "251", "an explicit pick is used as-is"
 

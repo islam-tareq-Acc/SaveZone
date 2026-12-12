@@ -550,6 +550,9 @@ PRIVATE_PLAYLIST = "PRIVATE_PLAYLIST"
 NO_FFMPEG = "NO_FFMPEG"
 RATE_LIMITED = "RATE_LIMITED"
 PAGE_STALE = "PAGE_STALE"
+STREAM_NO_AUDIO = "STREAM_NO_AUDIO"
+STREAM_FAILED = "STREAM_FAILED"
+INVALID_VIDEO_ID = "INVALID_VIDEO_ID"
 
 SIGN_IN_REQUIRED_RE = re.compile(
     r"confirm you(?:'| a)re not a bot|sign in to confirm|use --cookies|"
@@ -1999,7 +2002,9 @@ def run_single_download(
     # playable in any player; opus/webm stays as the fallback for videos that
     # have nothing else. A specific itag from the table is left alone.
     if format_id == "bestaudio":
-        format_id = "bestaudio[ext=m4a]/bestaudio/best"
+        # Audio stays audio: a video file in answer to an audio request is a
+        # silent lie about what he asked for.
+        format_id = "bestaudio[ext=m4a]/bestaudio"
 
     def build_opts(fmt: str, with_subs: bool = True) -> dict:
         opts = {
@@ -2021,8 +2026,11 @@ def run_single_download(
             # Link downloads: refuse adult media at extraction time too, so a
             # mirror or a redirect that slips past the URL check still fails.
             opts["match_filter"] = adult_match_filter
-        # Only the YouTube fallback path needs audio extraction.
-        if fmt == "18" and mode == "audio" and not source_url:
+        # Every audio request ends as audio. The selector prefers an
+        # audio-only stream, but a source that only offers a complete file
+        # (a direct MP4, an itag-18 fallback) is downloaded and its audio
+        # track extracted, so an audio request never saves a video.
+        if mode == "audio":
             opts["postprocessors"] = [
                 {
                     "key": "FFmpegExtractAudio",
@@ -2400,15 +2408,15 @@ def _prune_finished_batches() -> None:
 def batch_format_selector(kind: str, format_id: str | None) -> str:
     """The yt-dlp selector one batch item downloads with.
 
-    Audio prefers m4a/AAC for compatibility, falls back to opus and then to
-    any complete file: an item with no m4a stream used to fail the whole item
-    with "Requested format is not available". Video keeps its merged best and
-    falls back the same way.
+    Audio prefers m4a/AAC for compatibility, then any audio-only stream. It
+    never falls back to a complete video file: an audio request that saves a
+    video is not the thing that was asked for, so a source with no audio-only
+    stream fails with its own reason instead. Video keeps its merged best.
     """
     if format_id:
         return format_id
     if kind == "audio":
-        return "bestaudio[ext=m4a]/bestaudio/best"
+        return "bestaudio[ext=m4a]/bestaudio"
     return "best/bestvideo+bestaudio"
 
 
@@ -3305,18 +3313,29 @@ def get_stream(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
-    video_id = sanitize_video_id(video_id)
+    try:
+        video_id = sanitize_video_id(video_id)
+    except HTTPException:
+        # A code, not a sentence: the page logs and renders codes, and a
+        # sentence here is what used to arrive as "(no code)".
+        raise HTTPException(status_code=400, detail=INVALID_VIDEO_ID)
 
     try:
         try:
             info = _extract_info_for_stream(video_id)
         except NoPlayableAudioError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            logging.getLogger("uvicorn.error").warning(
+                "No playable audio for %s: %s", video_id, exc
+            )
+            # Keep the underlying reason when it is one the page knows (a stale
+            # player has its own recovery); otherwise say nothing was playable.
+            reason = public_download_error(exc.last_error) if exc.last_error else None
+            if not re.fullmatch(r"[A-Z][A-Z_]+", str(reason or "")):
+                reason = STREAM_NO_AUDIO
+            raise HTTPException(status_code=400, detail=reason) from exc
         chosen, ordered_formats = select_audio_format(info, format_id, audio_lang)
         if not chosen:
-            raise HTTPException(
-                status_code=400, detail="No audio format found for this video"
-            )
+            raise HTTPException(status_code=400, detail=STREAM_NO_AUDIO)
 
         entry = {
             "url": chosen["url"],
@@ -3354,7 +3373,12 @@ def get_stream(
         raise
     except Exception as exc:
         logging.getLogger("uvicorn.error").warning("Stream extraction failed for %s: %s", video_id, exc)
-        raise HTTPException(status_code=400, detail=public_download_error(exc))
+        reason = str(public_download_error(exc) or "")
+        if not re.fullmatch(r"[A-Z][A-Z_]+", reason):
+            # Keep the sentence (the page's retry and its wording both read
+            # it) but put a code in front, so the failure is never "(no code)".
+            reason = f"{STREAM_FAILED}: {reason}" if reason else STREAM_FAILED
+        raise HTTPException(status_code=400, detail=reason)
 
 
 def require_media_auth(request: Request, x_savezone_auth: str | None) -> None:
