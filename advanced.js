@@ -83,7 +83,13 @@ async function loadFormats() {
   } catch (err) {
     document.getElementById('loadingState').style.display = 'none';
     document.getElementById('errorState').style.display = 'block';
-    document.getElementById('errorState').textContent = err.message || szT('err_loading_formats');
+    // Same rule as the popup: if the engine is not there, say that and name
+    // the script, instead of printing "Failed to fetch".
+    const raw = String((err && err.message) || '');
+    const offline = /failed to fetch|networkerror|unreachable|did not answer|load failed/i.test(raw);
+    document.getElementById('errorState').textContent = offline
+      ? szT('engine_offline_action')
+      : (raw.replace(/https?:\/\/\S+/g, '').trim() || szT('err_loading_formats'));
   }
 }
 

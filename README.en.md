@@ -192,3 +192,9 @@ For anything security related, report it privately rather than in a public issue
 ## License
 
 See [LICENSE](LICENSE) for details.
+
+## Version numbering
+
+The version is 1.1.0, and it stays 1.1.0.
+
+Changes to this build do not bump the number, and the branch that goes to the upstream repository carries the same number, so the two are never out of step.

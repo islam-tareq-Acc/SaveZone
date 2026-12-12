@@ -77,7 +77,8 @@ def test_unknown_failure_keeps_the_text_but_drops_ytdlp_jargon():
 
 
 def test_empty_failure_still_says_something():
-    assert server.public_download_error(Exception("   ")) == "The download failed. Please try again."
+    """An empty failure becomes the generic code the popup turns into a sentence."""
+    assert server.public_download_error(Exception("   ")) == server.UNKNOWN_ERROR
 
 
 def test_adult_block_code_never_reaches_the_user():

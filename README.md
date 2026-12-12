@@ -194,3 +194,9 @@
 ## الترخيص
 
 شوف [LICENSE](LICENSE) للتفاصيل.
+
+## Version numbering
+
+The version is 1.1.0, and it stays 1.1.0.
+
+Changes to this build do not bump the number, and the branch that goes to the upstream repository carries the same number, so the two are never out of step.

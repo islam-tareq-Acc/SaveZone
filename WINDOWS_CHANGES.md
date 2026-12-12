@@ -1,4 +1,49 @@
-> Upstream numbering: this work enters `main` as 1.1.0. Entry numbers below keep the fork's original numbering.
+> Numbering: the version stays 1.1.0, in this build and in the upstream branch. Changes do not bump it.
+
+# A stale player is refreshed, not blamed on him 1.1.0, 12 December 2026
+
+- "Server returned 400: {"detail":"The page needs to be reloaded"}" is gone. YouTube sends that answer when the player data it was handed is out of date, and the popup was printing the engine's raw reply.
+- The engine now treats it as a retryable client problem: the playback path walks its next client instead of stopping at the first stale answer, and the code it returns is PAGE_STALE, not a sentence.
+- The content script then refreshes what it needs and asks once more by itself, after a short pause, before anything appears on screen. Only if the second answer is stale too does a card appear, and that card's button says "Reload the page" and reloads it.
+- The three real ways this fires are each covered: a long idle tab (the automatic retry), navigating between videos (the same retry), and an extension reload or update while the tab stays open, which now says "SaveZone was reloaded, this tab is still running the previous copy" and offers the same reload, instead of claiming the engine is not running.
+- The raw reply cannot reach a card any more: every engine failure goes through one mapper that turns a code into a sentence and a raw body into nothing. The audit covered the formats table, the link panel, the playlist toast, the session save path, the caption bar and the console line, and a test fails if a raw detail is printed again.
+
+# Engine offline means engine offline 1.1.0, 12 December 2026
+
+- The popup no longer answers "The local engine did not answer in time (/link/formats?url=...)". A request that fails now asks the engine which of two things happened, with a 1.5 second ping: nothing is listening, or the engine is there and the site is slow. The first says the engine is not running and names START_SaveZone.cmd; the second says the site is taking too long. Neither shows a request path, in any panel.
+- A bar under the header carries the fix instead of a question: the sentence, a "Start the engine" button that asks the native host to run START_SaveZone.cmd, and a "Where is it?" button that opens the setup guide. If the start fails, the bar says what to run by hand and opens the guide.
+- The two strings that asked "Is it running?" now tell him what to do, in both languages, and the in-page overlay on YouTube names the script too.
+- The advanced formats page had its own copy of the same problem and now uses the same rule.
+- Checked in a real browser at last, headless Chrome against the built popup: the bar renders in English and in Arabic, right to left, with the file name kept in reading order by a bidi isolate.
+
+# Every failure says something, and the small traps are gone 1.1.0, 12 December 2026
+
+Worked through the problem list one row at a time. The version stays 1.1.0.
+
+- Failures now have their own names and their own sentences: a DRM-protected video, an age-restricted one, a live stream, a page with no media, a private playlist, a missing ffmpeg, a site that is rate-limiting, and an expired session (which is not the same problem as a browser that was never signed in, and is not fixed the same way). Each one is a code from the engine and a sentence in both languages, tested.
+- Cookies for any site, not only YouTube. When the pasted link belongs to another site, the popup asks the browser for that site's cookies before downloading, and the engine merges them into the same file instead of overwriting it. YouTube's cookies survive a SoundCloud refresh, and the reverse. Tested both ways.
+- A second click on the same download no longer downloads it twice and renames the first file: the engine returns the download already running and the popup says so. Tested for the same format, a different format, and a finished download.
+- A YouTube mix (playlist id starting with RD) is capped at 25 items unless a range is asked for, because a mix never ends. The popup says how many will download. Tested.
+- A 429 is now a "wait", not a "failed": the engine pauses 20 seconds and tries once more, and says so in the card while it waits.
+- "Best audio" asks for m4a first, so the file plays in any player; opus stays as the fallback for videos that have nothing else. Tested at the selector.
+- The batch card says which item it is on (12/182), how long is left, and why it is slow (five seconds between videos). A finished batch says what was skipped and what failed, not only how many worked.
+- A failed download has a copy button that puts the diagnostic line on the clipboard, so a bug report carries the real text instead of a screenshot.
+- The engine says whether ffmpeg is present on /ping, and a start attempt on a port already held by another program now says which port and what to do. If the program holding it is SaveZone itself, the second start says it is already running and exits cleanly.
+- Fifteen new strings, English and Arabic, and a test that fails if any failure code loses its sentence in either language.
+
+# Cookies from the browser itself, and no raw yt-dlp text 1.1.0, 12 December 2026
+
+- Numbering: unchanged at 1.1.0, here and in the upstream branch. Changes to this build do not bump the number; the README says so too.
+
+- One button, no files: Settings has "Use my browser session". It asks chrome.cookies for this browser's YouTube cookies, hands them to the engine, and the engine writes the Netscape file yt-dlp understands into its own private folder (mode 0600, never logged). Nobody opens an encrypted cookie database and nobody exports anything, which is exactly where the Chrome app-bound-encryption error came from. The cookies refresh quietly every time the popup opens, and Stop clears them.
+- If this browser is not signed in to YouTube, the popup says so once, names it, and offers a button that opens the YouTube sign-in page. No guessing.
+- The bot check is explained, not echoed: YouTube is asking to confirm the session, press "Use my browser session", try again. The raw yt-dlp line, its --cookies flags and its wiki links never reach the popup, on any path: formats, downloads, links, playlists.
+- A YouTube failure with no plain sentence is cleaned before it is shown: no ERROR prefix, no "[extractor] id:", no URL, no flag hint. Known cases keep their sentence, and a 404 now reads "The site says that link does not exist (HTTP 404). Check the link."
+- Client fallback: every YouTube extraction and download walks a chain of clients that need no PO Token (yt-dlp's default, android_vr, tv, web_safari, web_embedded), remembers the one that worked, and only reports a failure when all of them fail. This does not beat an IP-level bot check, which is measured below, but it does fix a throttled client, a missing format list and a 403.
+- Batches of YouTube items pause five seconds between items, because that is what yt-dlp recommends and a burst is what produces a check.
+- The playlist banner: a playlist page reached by in-page navigation is handled as a playlist, because the popup now asks the content script for the page's live address. A page that really has nothing says to open a video or a playlist, or paste a link.
+- Tested end to end through the engine on this machine, not only unit tests: a SoundCloud link produced a real 4.3 MB file in 16 seconds; a broken link produced a readable sentence; YouTube produced the session code on both the video and the audio path, before and after a cookie file was present, because this machine's connection is refused by YouTube regardless of client. Details in the delivery note.
+- Verification: 388 pytest and 13 node suites pass on this tree.
 
 # The notification sounds come out, kept for tomorrow 1.9.19, 12 December 2026
 
@@ -52,7 +97,7 @@
 - The doubled 400 in the console: fetchStreamUrl retried the engine for any "format" detail, including "No audio format found", so the same request ran twice. player_support.isRetryableFormatDetail() now limits that retry to a requested format the video does not offer.
 - yt-dlp pin: requirements-windows.txt pinned 2026.10.26 for Python 3.11+ while the current release is 2026.12.6. YouTube breaks the extractor often and that pin is what a Windows setup installs, so it is bumped (hashes taken from PyPI); windows.ps1 reinstalls when the requirements hash changes.
 - Verification: 336 pytest tests pass, 7 of them new in tests/test_stream_format_fallback.py, all 9 node suites pass, the extension rebuilds from the root files. The patched engine was also run for real: /ping reports 1.9.14-windows with yt-dlp 2026.10.21, /stream/dQw4w9WgXcQ answers 200 with format 18, and /audio returns a 206 range response with real media bytes. NOT tested: real Windows, real Brave, real YouTube from his network, and the exact video from his screenshot (the URL in it reads lIs1tf6PMc, ten characters, so the screenshot cut it off).
-> Upstream numbering: this work enters `main` as 1.1.0. Entry numbers below keep the fork's original numbering.
+> Numbering: the version stays 1.1.0, in this build and in the upstream branch. Changes do not bump it.
 
 # One player per tab, play() promises, floating player and format fallback 1.9.13, 7 December 2026
 

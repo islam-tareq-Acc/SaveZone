@@ -56,10 +56,69 @@ function autoStartEngine() {
   return engineAutoStart;
 }
 
-function engineTimeoutError(path) {
-  const error = new Error(`The local engine did not answer in time (${path})`);
-  error.name = 'EngineTimeoutError';
+// Two different things used to arrive as one message with a URL in it:
+// the engine is not running, and the engine is running but a yt-dlp call is
+// slow. They need different words and different actions, and neither needs
+// the request path.
+const ENGINE_OFFLINE_CODE = 'ENGINE_OFFLINE';
+const ENGINE_SLOW_CODE = 'ENGINE_SLOW';
+
+function engineOfflineError(path) {
+  const text = (typeof szT === 'function')
+    ? szT('engine_offline_action')
+    : "SaveZone's engine is not running. Start it with START_SaveZone.cmd.";
+  const error = new Error(text);
+  error.name = 'EngineOfflineError';
+  error.code = ENGINE_OFFLINE_CODE;
+  error.debugPath = path; // logged, never shown
   return error;
+}
+
+function engineSlowError(path) {
+  const text = (typeof szT === 'function')
+    ? szT('engine_slow')
+    : 'The engine is running but the site is taking too long to answer. Try again in a moment.';
+  const error = new Error(text);
+  error.name = 'EngineSlowError';
+  error.code = ENGINE_SLOW_CODE;
+  error.debugPath = path;
+  return error;
+}
+
+// Ask the engine itself which of the two it is. A dead port fails in
+// milliseconds, so this costs nothing when the engine is down.
+async function engineAnswers() {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const res = await fetch(`${API_BASE}/ping`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const body = await res.json().catch(() => null);
+    return !!(body && body.engine === 'savezone');
+  } catch (e) {
+    return false;
+  }
+}
+
+// Anything a user can see goes through here, so no request path and no raw
+// engine text ever reaches a panel.
+function friendlyError(error) {
+  if (!error) return '';
+  if (error.code === ENGINE_OFFLINE_CODE) {
+    return (typeof szT === 'function') ? szT('engine_offline_action') : String(error.message || '');
+  }
+  if (error.code === ENGINE_SLOW_CODE) {
+    return (typeof szT === 'function') ? szT('engine_slow') : String(error.message || '');
+  }
+  const raw = String(error.message || '');
+  if (/^failed to fetch$|networkerror|load failed/i.test(raw)) {
+    return (typeof szT === 'function') ? szT('engine_offline_action') : raw;
+  }
+  return raw
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\(\/[a-z0-9_\-\/?=&.%]+\)/gi, '')
+    .trim();
 }
 
 function apiFetch(path, options = {}) {
@@ -75,10 +134,13 @@ function apiFetch(path, options = {}) {
   const doFetch = () => fetch(`${API_BASE}${path}`, { ...init, headers, signal: init.signal || controller.signal });
   return doFetch()
     .catch(async (error) => {
-      if (timedOut) throw engineTimeoutError(path);
+      if (timedOut) {
+        throw (await engineAnswers()) ? engineSlowError(path) : engineOfflineError(path);
+      }
       if (isEngineUnreachableError(error)) {
         const started = await autoStartEngine();
         if (started && started.ok) return doFetch();
+        throw engineOfflineError(path);
       }
       throw error;
     })
@@ -87,8 +149,7 @@ function apiFetch(path, options = {}) {
       return response;
     })
     .catch((error) => {
-      if (timedOut) error = engineTimeoutError(path);
-      if (isEngineUnreachableError(error) || (error && error.name === 'EngineTimeoutError')) {
+      if (isEngineUnreachableError(error) || error.code === ENGINE_OFFLINE_CODE) {
         setEngineConnectivity(false, { notify: true });
       }
       throw error;
@@ -160,9 +221,11 @@ function setEngineConnectivity(isOnline, options = {}) {
   const setupBtn = document.getElementById('setupGuideBtn');
   const manualAlert = document.getElementById('manualAlert');
 
+  const offlineBar = document.getElementById('engineOfflineBar');
   if (isOnline) {
     if (statusEl) statusEl.style.display = 'none';
     if (setupBtn) setupBtn.style.display = 'none';
+    if (offlineBar) offlineBar.style.display = 'none';
     return;
   }
 
@@ -174,6 +237,7 @@ function setEngineConnectivity(isOnline, options = {}) {
 
   if (manualAlert) manualAlert.style.display = 'none';
   if (setupBtn) setupBtn.style.display = 'flex';
+  if (offlineBar) offlineBar.style.display = 'flex';
 
   if (notify) {
     const now = Date.now();
@@ -182,6 +246,65 @@ function setEngineConnectivity(isOnline, options = {}) {
       lastEngineOfflineToastAt = now;
     }
   }
+}
+
+// Engine failures that the popup says in the user's own words. A raw yt-dlp
+// line, with its --flags and wiki links, never reaches the popup.
+function translateEngineError(text) {
+  if (!text) return '';
+  switch (String(text)) {
+    case 'SIGN_IN_REQUIRED': return szT('err_sign_in');
+    case 'SESSION_EXPIRED': return szT('err_session_expired');
+    case 'DRM_PROTECTED': return szT('err_drm');
+    case 'AGE_RESTRICTED': return szT('err_age_restricted');
+    case 'LIVE_STREAM': return szT('err_live_stream');
+    case 'NO_MEDIA': return szT('err_no_media');
+    case 'PRIVATE_PLAYLIST': return szT('err_private_playlist');
+    case 'NO_FFMPEG': return szT('err_no_ffmpeg');
+    case 'RATE_LIMITED': return szT('err_rate_limited');
+    case 'PAGE_STALE': return szT('err_page_stale');
+    case 'UNKNOWN_ERROR': return szT('err_unknown');
+    case 'ADULT_BLOCKED': return szT('err_link_adult');
+    default: return cleanEngineText(String(text));
+  }
+}
+
+// Second line of defence: no "[extractor] id:" prefix, no URL, no --flag hint.
+function cleanEngineText(text) {
+  let out = String(text || '')
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/^ERROR:\s*/i, '')
+    .replace(/^\[[^\]]+\]\s*[^\s:]*:\s*/, '')
+    .replace(/See\s+https?:\/\/\S+.*$/i, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s.\-]+|[\s.\-]+$/g, '');
+  if (!out || /--[a-z][a-z-]+|traceback|yt_dlp|yt-dlp\./i.test(out)) {
+    return szT('err_unknown');
+  }
+  return out.length > 160 ? out.slice(0, 160) + '...' : out;
+}
+
+// Ask the YouTube content script for the page's live URL. Bounded, because the
+// popup must never wait on a tab that has no content script.
+function awaitLivePageUrl(tabId) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value || null);
+    };
+    try {
+      chrome.tabs.sendMessage(tabId, { type: 'GET_PAGE_URL' }, (response) => {
+        finish(response && response.url);
+      });
+    } catch (e) {
+      finish(null);
+    }
+    setTimeout(() => finish(null), 700);
+  });
 }
 
 function escapeHTML(str) {
@@ -674,6 +797,8 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((r) => (r && r.ok ? r.json() : null))
     .then((data) => {
       const el = document.getElementById('engineVersionLabel');
+      if (data && data.version) window._lastEngineVersion = String(data.version);
+      if (data && typeof data.ffmpeg_ok === 'boolean') window._lastFfmpegOk = data.ffmpeg_ok;
       if (el && data && data.version) {
         // <bdi> keeps the Latin version run in order inside the Arabic line.
         el.textContent = szT('engine_word') + ' ';
@@ -774,9 +899,9 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // Load saved state
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+  chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
     const activeTab = tabs[0];
-    const videoId = extractVideoIdPopup(activeTab?.url);
+    let videoId = extractVideoIdPopup(activeTab?.url);
 
     // Playlist pages (youtube.com/playlist?list=...) have no video id but
     // still support the full-playlist download — they are not restricted.
@@ -785,6 +910,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const u = new URL(activeTab?.url || 'about:blank');
       isPlaylistPage = !videoId && !!u.searchParams.get('list');
     } catch (e) { }
+
+    // YouTube changes the address without reloading, so the tab URL can lag a
+    // navigation and a playlist page can look like a page with nothing on it.
+    if (!videoId && !isPlaylistPage && /youtube\.com/i.test(activeTab?.url || '')) {
+      try {
+        const live = awaitLivePageUrl(activeTab.id);
+        if (live) {
+          const liveId = extractVideoIdPopup(live);
+          if (liveId) {
+            videoId = liveId;
+          } else if (new URL(live).searchParams.get('list')) {
+            isPlaylistPage = true;
+          }
+        }
+      } catch (e) { }
+    }
 
     if (!videoId && !isPlaylistPage) {
       isRestricted = true;
@@ -1198,14 +1339,14 @@ document.addEventListener('DOMContentLoaded', () => {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Could not save');
+        if (!res.ok) throw new Error(translateEngineError(data.detail) || szT('session_failed'));
         if (data.langs) langs.value = data.langs;
         showToast(body.enabled !== undefined
           ? (data.enabled ? 'Subtitles will be saved with downloads' : 'Subtitles off for downloads')
           : `Subtitle languages: ${data.langs}`);
       } catch (e) {
         if (revert) revert();
-        showToast(String(e.message || 'Could not save. Is the engine running?'), 'error', 4500);
+        showToast(friendlyError(e) || szT('engine_offline_action'), 'error', 4500);
       }
     };
     input.addEventListener('change', () => save({ enabled: input.checked }, () => { input.checked = !input.checked; }));
@@ -1213,6 +1354,110 @@ document.addEventListener('DOMContentLoaded', () => {
       apiFetch('/settings/subtitles').then((r) => r.json()).then((d) => { if (d.langs) langs.value = d.langs; }).catch(() => {});
     }));
   })();
+
+  // ---- Use my browser session (cookies without any manual export) ----
+  // chrome.cookies answers this extension directly, so nothing reads the
+  // browser's encrypted database and no file has to be exported.
+  async function syncBrowserSession(site = 'youtube.com', { quiet = false } = {}) {
+    const status = document.getElementById('sessionStatus');
+    const signinBtn = document.getElementById('sessionSigninBtn');
+    if (status) status.textContent = szT('session_working');
+    if (signinBtn) signinBtn.style.display = 'none';
+    try {
+      if (!chrome.cookies || !chrome.cookies.getAll) throw new Error(szT('session_unavailable'));
+      const cookies = await savezoneCollectSessionCookies(chrome.cookies, site);
+      if (!cookies.length) {
+        if (status) status.textContent = szT('session_none').replace('{site}', site);
+        if (signinBtn) signinBtn.style.display = '';
+        if (!quiet) showToast(szT('session_none').replace('{site}', site), 'error', 5000);
+        return { ok: false, signed_in: false };
+      }
+      const res = await apiFetch('/settings/session-cookies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site, cookies }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(translateEngineError(data.detail) || szT('session_failed'));
+      const signedIn = !!data.signed_in;
+      if (status) {
+        status.textContent = signedIn
+          ? szT('session_ok').replace('{n}', data.saved)
+          : szT('session_anonymous').replace('{n}', data.saved);
+      }
+      if (!signedIn) {
+        if (signinBtn) signinBtn.style.display = '';
+        if (!quiet) showToast(szT('session_anonymous').replace('{n}', data.saved), 'error', 6000);
+      } else if (!quiet) {
+        showToast(szT('session_ok').replace('{n}', data.saved), 'success', 4000);
+      }
+      savePrefs({ sessionSyncEnabled: true });
+      return { ok: true, signed_in: signedIn, saved: data.saved };
+    } catch (e) {
+      if (status) status.textContent = friendlyError(e) || szT('session_failed');
+      if (!quiet) showToast(friendlyError(e) || szT('session_failed'), 'error', 5000);
+      return { ok: false, signed_in: false };
+    }
+  }
+
+  // The engine-offline bar. "Start the engine" asks the native host to run
+  // START_SaveZone.cmd; if that is not installed, the setup guide says where
+  // the script lives instead of leaving him to guess.
+  const engineStartBtn = document.getElementById('engineStartBtn');
+  const engineSetupLink = document.getElementById('engineSetupLink');
+  const engineOfflineText = document.getElementById('engineOfflineText');
+
+  function showEngineStartFailure() {
+    if (engineOfflineText) engineOfflineText.textContent = szT('engine_start_failed');
+    const guide = document.getElementById('setupGuide');
+    if (guide) guide.style.display = 'block';
+  }
+
+  engineStartBtn?.addEventListener('click', async () => {
+    if (engineStartBtn.dataset.busy === '1') return;
+    engineStartBtn.dataset.busy = '1';
+    if (engineOfflineText) engineOfflineText.textContent = szT('starting_engine');
+    try {
+      chrome.runtime.sendMessage({ type: 'ENSURE_ENGINE' }, async (reply) => {
+        void chrome.runtime.lastError;
+        engineStartBtn.dataset.busy = '0';
+        if (reply && reply.ok) {
+          setEngineConnectivity(true);
+          window.location.reload();
+          return;
+        }
+        showEngineStartFailure();
+      });
+    } catch (e) {
+      engineStartBtn.dataset.busy = '0';
+      showEngineStartFailure();
+    }
+  });
+
+  engineSetupLink?.addEventListener('click', () => {
+    const guide = document.getElementById('setupGuide');
+    if (guide) guide.style.display = guide.style.display === 'block' ? 'none' : 'block';
+  });
+
+  document.getElementById('sessionBtn')?.addEventListener('click', () => syncBrowserSession());
+  document.getElementById('sessionSigninBtn')?.addEventListener('click', () => {
+    chrome.tabs.create({ url: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F' });
+  });
+  document.getElementById('sessionOffBtn')?.addEventListener('click', async () => {
+    try { await apiFetch('/settings/session-cookies/clear', { method: 'POST' }); } catch (e) { }
+    savePrefs({ sessionSyncEnabled: false });
+    const status = document.getElementById('sessionStatus');
+    if (status) status.textContent = szT('session_off');
+    const signinBtn = document.getElementById('sessionSigninBtn');
+    if (signinBtn) signinBtn.style.display = 'none';
+    showToast(szT('session_off'), 'success', 3000);
+  });
+
+  // A stale cookie is the difference between a working download and a bot
+  // check, so refresh quietly on every popup open once he has turned it on.
+  chrome.storage.local.get(['sessionSyncEnabled'], (prefs) => {
+    if (prefs && prefs.sessionSyncEnabled) syncBrowserSession('youtube.com', { quiet: true });
+  });
 
   // Reference resolution
   refResolution.addEventListener('change', () => {
@@ -1736,7 +1981,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let detail = szT('err_link_unsupported');
         try {
           const err = await res.json();
-          if (err && err.detail) detail = String(err.detail).slice(0, 300);
+          if (err && err.detail) detail = translateEngineError(err.detail) || detail;
         } catch (e) { }
         if (detail === 'ADULT_BLOCKED') detail = szT('err_link_adult');
         if (res.status === 404 && /^Not Found/i.test(detail)) {
@@ -1783,7 +2028,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (err) {
       downloadLoading && (downloadLoading.style.display = 'none');
-      downloadError.textContent = err.message || szT('err_read_link');
+      downloadError.textContent = friendlyError(err) || szT('err_read_link');
       downloadError.style.display = 'block';
     }
   }
@@ -1895,7 +2140,10 @@ document.addEventListener('DOMContentLoaded', () => {
           // Keep the engine's own explanation ("This video is unavailable",
           // "Requested format is not available") instead of a generic line.
           let detail = '';
-          try { detail = String(JSON.parse(errText).detail || ''); } catch (_) { detail = String(errText || '').slice(0, 200); }
+          try {
+            const parsed = JSON.parse(errText);
+            detail = translateEngineError(parsed && parsed.detail) || '';
+          } catch (_) { detail = ''; }
           const failure = new Error(detail || 'Failed to fetch formats');
           failure.status = res.status;
           throw failure;
@@ -1952,7 +2200,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (err) {
       downloadLoading.style.display = 'none';
-      downloadError.textContent = err.message || szT('err_fetch_formats');
+      downloadError.textContent = friendlyError(err) || szT('err_fetch_formats');
       downloadError.style.display = 'block';
     }
   }
@@ -2100,6 +2348,17 @@ document.addEventListener('DOMContentLoaded', () => {
           // Server might not be running, proceed anyway
         }
 
+        // A pasted link to another site may need that site's own session
+        // (Instagram, TikTok, a private Vimeo). Ask the browser for those
+        // cookies first; YouTube keeps its own and is refreshed on open.
+        if (linkModeUrl) {
+          try {
+            const host = new URL(linkModeUrl).hostname.replace(/^www\./, '');
+            const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host);
+            if (!isYouTube) await syncBrowserSession(host, { quiet: true });
+          } catch (e) { debugLog(e); }
+        }
+
         // Proceed with download
         chrome.runtime.sendMessage(linkModeUrl ? {
           type: 'DOWNLOAD_LINK',
@@ -2127,7 +2386,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
           }
 
-          if (response.status === 'already_exists') {
+          if (response.status === 'already_queued') {
+            showToast(szT('already_queued'));
+          } else if (response.status === 'already_exists') {
             showToast(szT('already_downloaded'));
           } else if (response.renamed_old) {
             showToast(szT('renamed_old'));
@@ -2309,7 +2570,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const color = isFinished ? 'var(--accent-success)' : 'var(--text-muted)';
         const failed = (b.entries || []).filter(e => e.status === 'error');
         const tooltip = failed.length ? '\nFailed: ' + failed.map(f => f.title).join('\n') : '';
-        const countText = isFinished ? `${stats.done}/${stats.total}` : `cancelled · ${stats.done}/${stats.total}`;
+        const skippedCount = (b.entries || []).filter(e => e.status === 'skipped').length;
+        const failedCount = failed.length;
+        const extras = [
+          skippedCount ? `${skippedCount} ${szT('batch_skipped')}` : '',
+          failedCount ? `${failedCount} ${szT('batch_failed')}` : ''
+        ].filter(Boolean).join(' · ');
+        const countText = (isFinished ? `${stats.done}/${stats.total}` : `cancelled · ${stats.done}/${stats.total}`)
+          + (extras ? ` · ${extras}` : '');
         return `
         <div style="display:flex; align-items:center; justify-content:space-between; padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,0.03); gap:6px;">
           <div style="display:flex; align-items:center; gap:6px; overflow:hidden;">
@@ -2395,6 +2663,7 @@ document.addEventListener('DOMContentLoaded', () => {
 ${isComplete && d.path ? `
                 <button class="reveal-btn" data-path="${encodeURIComponent(d.path)}" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:3px; padding:2px 5px; cursor:pointer; font-size:8px; transition:all 0.15s;" title="Reveal in Finder">📂</button>
              ` : !isComplete ? `<span style="font-size:8px; color:${statusColor}; text-transform:capitalize;">${d.state}${errorHint ? ' ⓘ' : ''}</span>` : ''}
+             ${d.state === 'error' ? `<button class="copy-diag-btn" data-diag="${encodeURIComponent(JSON.stringify({ name: d.name, state: d.state, error: d.error || null, percent: d.percent, at: d.completedTime || null, engine: window._lastEngineVersion || null }))}" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:3px; padding:2px 5px; cursor:pointer; font-size:8px;" title="${escapeHTML(szT('copy_details'))}">⧉</button>` : ''}
           </div>
         </div>
         `
@@ -2448,6 +2717,22 @@ ${isComplete && d.path ? `
               apiFetch(`/downloads/${id}/cancel`)
                 .then(() => updateActiveDownloads())
                 .catch(() => { });
+            }
+          });
+        });
+
+        // A failure the user can send back verbatim: the diagnostic line is
+        // copied, never a cookie or a path they did not ask for.
+        container.querySelectorAll('.copy-diag-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            const raw = e.currentTarget.getAttribute('data-diag');
+            if (!raw) return;
+            const text = decodeURIComponent(raw);
+            const done = () => showToast(szT('copied_link'), 'success', 2500);
+            try {
+              navigator.clipboard.writeText(text).then(done).catch(() => showToast(szT('could_not_copy'), 'error', 3000));
+            } catch (err) {
+              showToast(szT('could_not_copy'), 'error', 3000);
             }
           });
         });
@@ -2668,6 +2953,14 @@ ${isComplete && d.path ? `
     );
     if (!ok) return;
 
+    // A batch is the longest run of YouTube requests SaveZone makes, so the
+    // session is refreshed right before it starts rather than when the popup
+    // happened to open.
+    try {
+      const prefs = await new Promise((resolve) => chrome.storage.local.get(['sessionSyncEnabled'], resolve));
+      if (prefs && prefs.sessionSyncEnabled) await syncBrowserSession('youtube.com', { quiet: true });
+    } catch (e) { debugLog(e); }
+
     try {
       const res = await apiFetch('/playlist/start', {
         method: 'POST',
@@ -2677,9 +2970,13 @@ ${isComplete && d.path ? `
       const data = await res.json();
       if (res.ok && data.batch_id) {
         showToast(`${szT('playlist_started')} ${data.total} ${szT('videos_count')}`);
+        if (data.capped && data.cap) {
+          showToast(szT('mix_capped').replace('{n}', data.cap), 'error', 6000);
+        }
         startDownloadsPolling({ immediate: true, optimisticActive: true });
       } else {
-        showToast(szT('playlist_failed') + ': ' + (data.detail || szT('unknown_error')), 'error', 4500);
+        const why = translateEngineError(data.detail) || szT('unknown_error');
+        showToast(`${szT('playlist_failed')}: ${why}`, 'error', 4500);
       }
     } catch (e) {
       debugLog(e);
@@ -2770,11 +3067,24 @@ ${isComplete && d.path ? `
         ? ` · <span style="color:var(--accent-danger)" title="${escapeHTML(failed.map(f => f.title).join('\n'))}">${failed.length} failed</span>`
         : '';
 
+      const entryList = b.entries || [];
+      const currentPos = current ? entryList.indexOf(current) + 1 : 0;
+      const finishedCount = stats.done + (stats.failed || 0);
+      const startedAt = Number(b.created_at) || 0;
+      const elapsed = startedAt ? Math.max(1, Date.now() / 1000 - startedAt) : 0;
+      const perItem = finishedCount > 0 ? elapsed / finishedCount : 0;
+      const leftCount = Math.max(0, stats.total - finishedCount);
+      const etaText = (perItem > 0 && leftCount > 0 && isRunning)
+        ? formatTime(perItem * leftCount)
+        : '';
+      const posText = currentPos > 0 ? `${currentPos}/${stats.total}` : '';
+      const paceNote = isRunning ? szT('batch_pace_note') : '';
+
       const currentLine = (current && !isTerminal)
         ? `<div class="active-download-name" dir="auto" title="${escapeHTML(current.title)}" style="font-size:9px; color:var(--text-muted); margin:3px 0 1px;">▼ ${escapeHTML(current.title)}</div>
            <div class="active-download-progress" style="margin:0;">
              <div class="active-download-bar"><div class="active-download-fill" style="width:${currentPct}%"></div></div>
-             <span class="active-download-percent" style="font-size:9px;">${currentPct}%${currentDl?.speed ? ' · ' + escapeHTML(currentDl.speed) : ''}</span>
+             <span class="active-download-percent" style="font-size:9px;" title="${escapeHTML(paceNote)}">${currentPct}%${currentDl?.speed ? ' · ' + escapeHTML(currentDl.speed) : ''}${posText ? ' · ' + posText : ''}${etaText ? ' · ' + escapeHTML(szT('eta_left').replace('{time}', etaText)) : ''}</span>
            </div>`
         : '';
 
@@ -3038,7 +3348,9 @@ ${isComplete && d.path ? `
             return;
           }
 
-          if (response.status === 'already_exists') {
+          if (response.status === 'already_queued') {
+            showToast(szT('already_queued'));
+          } else if (response.status === 'already_exists') {
             showToast(szT('already_downloaded'));
           } else if (response.renamed_old) {
             showToast(szT('renamed_old'));

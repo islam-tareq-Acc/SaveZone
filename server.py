@@ -210,6 +210,29 @@ BATCH_TERMINAL_STATES = {"finished", "cancelled"}
 MAX_PLAYLIST_SIZE = 100
 MAX_FINISHED_BATCHES = 10
 BATCH_INTER_ITEM_DELAY_S = 1.5
+# yt-dlp's own guidance is a pause between YouTube downloads; a burst is what
+# turns a batch into a bot check.
+BATCH_INTER_ITEM_YOUTUBE_DELAY_S = 5.0
+
+# A YouTube mix (playlist id starting with RD) is endless: "download all"
+# would never finish, so a mix is capped unless the user asks for a range.
+MIX_MAX_ITEMS = 25
+
+# A 429 is transient. One pause and one retry turns "it failed" into
+# "it waited" without hiding a real refusal.
+RATE_LIMIT_RETRY_DELAY_S = 20.0
+
+# YouTube clients that currently need no PO Token (yt-dlp PO Token Guide, July
+# 2026), tried in order so one blocked client cannot stop a download. None means
+# yt-dlp's own token-free default.
+YOUTUBE_CLIENT_CHAIN: tuple[str | None, ...] = (
+    None,            # yt-dlp's default selection (token-free clients)
+    "android_vr",    # no PO Token; everything except "made for kids"
+    "tv",            # no PO Token; DRM without cookies in some cases
+    "web_safari",    # HLS formats, no GVS token needed
+    "web_embedded",  # no PO Token; only embeddable videos
+)
+_preferred_youtube_client: str | None = None
 
 
 def require_auth(x_savezone_auth: str | None) -> None:
@@ -473,6 +496,8 @@ DOWNLOAD_ERROR_HINTS = (
     ("failed to resolve", "The site could not be reached. Check your connection and try again."),
     ("connection refused", "The site could not be reached. Check your connection and try again."),
     ("timed out", "The site took too long to answer. Try again."),
+    ("http error 404", "The site says that link does not exist (HTTP 404). Check the link."),
+    ("http error 410", "The site says that link was removed (HTTP 410)."),
     ("http error 403", "The site refused the download (HTTP 403). Try again later."),
     ("http error 429", "The site is limiting downloads right now (HTTP 429). Try again later."),
 )
@@ -487,11 +512,159 @@ def public_download_error(exc: Exception) -> str:
     for needle, message in DOWNLOAD_ERROR_HINTS:
         if needle in lowered:
             return message
+    code = classify_engine_error(text)
+    if code:
+        return code
     cleaned = re.sub(r"\x1b\[[0-9;]*m", "", text).strip()
     cleaned = re.sub(r"^ERROR:\s*", "", cleaned)
     cleaned = re.sub(r"^\[[^\]]+\]\s*[^\s:]*:\s*", "", cleaned)
     cleaned = " ".join(cleaned.split())
-    return cleaned[:200] or "The download failed. Please try again."
+    return clean_engine_text(cleaned, 200) if cleaned else UNKNOWN_ERROR
+
+
+SIGN_IN_REQUIRED = "SIGN_IN_REQUIRED"
+SESSION_EXPIRED = "SESSION_EXPIRED"
+UNKNOWN_ERROR = "UNKNOWN_ERROR"
+DRM_PROTECTED = "DRM_PROTECTED"
+AGE_RESTRICTED = "AGE_RESTRICTED"
+LIVE_STREAM = "LIVE_STREAM"
+NO_MEDIA = "NO_MEDIA"
+PRIVATE_PLAYLIST = "PRIVATE_PLAYLIST"
+NO_FFMPEG = "NO_FFMPEG"
+RATE_LIMITED = "RATE_LIMITED"
+PAGE_STALE = "PAGE_STALE"
+
+SIGN_IN_REQUIRED_RE = re.compile(
+    r"confirm you(?:'| a)re not a bot|sign in to confirm|use --cookies|"
+    r"log ?in required|please log ?in|requires? (?:authentication|login)|"
+    r"you need to sign in|account credentials",
+    re.IGNORECASE,
+)
+_ENGINE_INTERNALS_RE = re.compile(
+    r"--[a-z][a-z-]+|https?://\S+|traceback|yt_dlp|yt-dlp\.", re.IGNORECASE
+)
+
+# Failures with no fix on our side but with a sentence the user can act on.
+# Order matters: the most specific cause wins before the generic sign-in check.
+DRM_RE = re.compile(
+    r"\bdrm\b|digital rights management|widevine|playready|"
+    r"protected by (?:drm|copyright)",
+    re.IGNORECASE,
+)
+AGE_RESTRICTED_RE = re.compile(
+    r"age[- ]restrict|confirm your age|inappropriate for some users|"
+    r"sign in to view this (?:video|content)",
+    re.IGNORECASE,
+)
+PRIVATE_PLAYLIST_RE = re.compile(
+    r"playlist (?:is|does not exist|unavailable|is private)|private playlist|"
+    r"this playlist is private",
+    re.IGNORECASE,
+)
+LIVE_STREAM_RE = re.compile(
+    r"is live|live event will begin|premieres in|this live event|"
+    r"live stream recording is not available",
+    re.IGNORECASE,
+)
+NO_MEDIA_RE = re.compile(
+    r"no video formats found|unsupported url|no media found|"
+    r"there'?s no video|no downloadable (?:video|media)",
+    re.IGNORECASE,
+)
+NO_FFMPEG_RE = re.compile(
+    r"ffmpeg (?:is )?not (?:found|installed)|ffmpeg.*not installed|"
+    r"you have requested merging of multiple formats",
+    re.IGNORECASE,
+)
+RATE_LIMIT_RE = re.compile(
+    r"http error 429|too many requests|rate.?limit", re.IGNORECASE
+)
+# YouTube's own wording when the player data it was handed is out of date.
+PAGE_STALE_RE = re.compile(
+    r"needs to be reloaded|reload the page|player response is stale",
+    re.IGNORECASE,
+)
+
+
+def classify_engine_error(exc: BaseException | str) -> str | None:
+    """A code for a failure the popup explains in the user's own words."""
+    text = str(exc) or ""
+    if DRM_RE.search(text):
+        return DRM_PROTECTED
+    if AGE_RESTRICTED_RE.search(text):
+        return AGE_RESTRICTED
+    if PRIVATE_PLAYLIST_RE.search(text):
+        return PRIVATE_PLAYLIST
+    if LIVE_STREAM_RE.search(text):
+        return LIVE_STREAM
+    if NO_FFMPEG_RE.search(text):
+        return NO_FFMPEG
+    if NO_MEDIA_RE.search(text):
+        return NO_MEDIA
+    if RATE_LIMIT_RE.search(text):
+        return RATE_LIMITED
+    if PAGE_STALE_RE.search(text):
+        return PAGE_STALE
+    if SIGN_IN_REQUIRED_RE.search(text):
+        # A cookie file that is present but no longer accepted is an expired
+        # session, not a signed-out browser: the fix is one button, not a
+        # sign-in, so the popup must be able to say which.
+        if session_cookies_present():
+            return SESSION_EXPIRED
+        return SIGN_IN_REQUIRED
+    return None
+
+
+def is_rate_limited(text: str) -> bool:
+    return bool(RATE_LIMIT_RE.search(text or ""))
+
+
+def clean_engine_text(text: str, limit: int = 160) -> str:
+    """A short human line from an extractor message: no flags, no links."""
+    cleaned = re.sub(r"\x1b\[[0-9;]*m", "", str(text or ""))
+    cleaned = re.sub(r"^ERROR:\s*", "", cleaned.strip())
+    cleaned = re.sub(r"^\[[^\]]+\]\s*[^\s:]*:\s*", "", cleaned)
+    cleaned = re.sub(r"See\s+https?://\S+.*$", "", cleaned)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    cleaned = " ".join(cleaned.split()).strip(" .-")
+    if not cleaned or _ENGINE_INTERNALS_RE.search(cleaned):
+        return UNKNOWN_ERROR
+    return cleaned[:limit]
+
+
+def youtube_opts_for_client(client: str | None) -> dict:
+    opts = get_ydl_common_opts()
+    if client:
+        opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+    return opts
+
+
+def extract_youtube_info(video_id: str) -> tuple[dict, str | None]:
+    """Formats for a YouTube video, walking the client chain until one answers.
+
+    Returns (info, client_used). Raises the first error when every client
+    fails, because the first is the most informative: a bot check, a private
+    video, or a video that is gone.
+    """
+    global _preferred_youtube_client
+    chain = list(YOUTUBE_CLIENT_CHAIN)
+    if _preferred_youtube_client in chain:
+        chain.remove(_preferred_youtube_client)
+        chain.insert(0, _preferred_youtube_client)
+
+    first_error: Exception | None = None
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    for client in chain:
+        try:
+            with yt_dlp.YoutubeDL(youtube_opts_for_client(client)) as ydl:  # type: ignore[arg-type]
+                info = ydl.extract_info(url, download=False)
+            if info:
+                _preferred_youtube_client = client
+                return info, client
+        except Exception as exc:  # noqa: BLE001 - try the next client
+            if first_error is None:
+                first_error = exc
+    raise first_error or RuntimeError("Could not read this video")
 
 
 def ensure_link_allowed(url: str) -> None:
@@ -647,6 +820,169 @@ def get_download_final_path(
     return (SAVE_PATH / fallback_name).resolve()
 
 
+# ---- Cookies from the browser session --------------------------------------
+# The extension asks chrome.cookies for the site's cookies and posts them here.
+# Nobody reads an encrypted database and nobody exports a file: this writes the
+# Netscape file yt-dlp understands into the engine's own private folder.
+SESSION_COOKIES_FILE_NAME = "session_cookies.txt"
+SESSION_COOKIES_MAX_AGE_S = 60 * 60
+YOUTUBE_AUTH_COOKIES = frozenset({
+    "SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO",
+    "__Secure-1PSID", "__Secure-3PSID",
+    "__Secure-1PAPISID", "__Secure-3PAPISID",
+})
+
+
+class SessionCookiesRequest(BaseModel):
+    site: str = "youtube.com"
+    cookies: list[dict]
+
+
+def session_cookies_path() -> Path:
+    return SETTINGS_DIR / SESSION_COOKIES_FILE_NAME
+
+
+def session_cookies_present() -> bool:
+    path = session_cookies_path()
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def netscape_line(cookie: dict, now: float) -> str | None:
+    """One Netscape cookie line, or None when the cookie cannot be used."""
+    name = str(cookie.get("name") or "").strip()
+    domain = str(cookie.get("domain") or "").strip()
+    if not name or not domain:
+        return None
+    host_only = bool(cookie.get("hostOnly", False))
+    dom = domain if (host_only or domain.startswith(".")) else "." + domain
+    expiry_raw = cookie.get("expirationDate")
+    try:
+        expiry = int(float(expiry_raw)) if expiry_raw else 0
+    except (TypeError, ValueError):
+        expiry = 0
+    if expiry and expiry < now:
+        return None
+    return "\t".join([
+        dom,
+        "FALSE" if host_only else "TRUE",
+        str(cookie.get("path") or "/") or "/",
+        "TRUE" if cookie.get("secure") else "FALSE",
+        str(expiry),
+        name,
+        str(cookie.get("value") or ""),
+    ])
+
+
+@app.post("/settings/session-cookies")
+def save_session_cookies(
+    body: SessionCookiesRequest, x_savezone_auth: str | None = Header(default=None)
+):
+    """Take cookies from the browser and write them where yt-dlp reads them."""
+    require_auth(x_savezone_auth)
+    if not body.cookies:
+        raise HTTPException(status_code=400, detail="No cookies were sent")
+
+    now = time.time()
+    lines = [
+        "# Netscape HTTP Cookie File",
+        "# Written by SaveZone from this browser's own cookie store.",
+        "",
+    ]
+    saved = 0
+    signed_in = False
+    for cookie in body.cookies:
+        if str(cookie.get("name") or "") in YOUTUBE_AUTH_COOKIES:
+            signed_in = True
+        line = netscape_line(cookie, now)
+        if line:
+            lines.append(line)
+            saved += 1
+    if not saved:
+        raise HTTPException(status_code=400, detail="None of those cookies could be used")
+
+    path = session_cookies_path()
+    # Keep other sites' cookies: one file serves every site, so posting this
+    # site's cookies must replace only this site's lines, not the whole file.
+    posted_domains = {
+        str(c.get("domain") or "").lstrip(".").lower() for c in body.cookies
+    }
+    posted_domains.discard("")
+    kept: list[str] = []
+    if path.is_file():
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 7:
+                    continue
+                dom = parts[0].lstrip(".").lower()
+                if any(
+                    dom == d or dom.endswith("." + d) or d.endswith("." + dom)
+                    for d in posted_domains
+                ):
+                    continue  # this site is being refreshed
+                kept.append(line)
+        except OSError:
+            kept = []
+    if kept:
+        lines.extend(kept)
+        lines.append("")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Could not write the cookie file: {exc}")
+
+    write_settings({
+        "session_cookies_at": now,
+        "session_cookies_site": body.site,
+        "session_cookies_signed_in": signed_in,
+    })
+    return {"saved": saved, "signed_in": signed_in, "site": body.site}
+
+
+@app.post("/settings/session-cookies/clear")
+def clear_session_cookies(x_savezone_auth: str | None = Header(default=None)):
+    require_auth(x_savezone_auth)
+    try:
+        session_cookies_path().unlink()
+    except OSError:
+        pass
+    write_settings({"session_cookies_at": 0, "session_cookies_signed_in": False})
+    return {"status": "ok", "session": False}
+
+
+@app.get("/settings/session-cookies")
+def get_session_cookies(x_savezone_auth: str | None = Header(default=None)):
+    require_auth(x_savezone_auth)
+    data = read_settings()
+    present = session_cookies_present()
+    at = float(data.get("session_cookies_at") or 0)
+    return {
+        "session": present,
+        "session_at": at,
+        "session_stale": bool(present and (time.time() - at) > SESSION_COOKIES_MAX_AGE_S),
+        "session_signed_in": bool(data.get("session_cookies_signed_in")),
+    }
+
+
+def ffmpeg_available() -> bool:
+    try:
+        return bool(FFMPEG_PATH) and os.path.exists(str(FFMPEG_PATH))
+    except OSError:
+        return False
+
+
 def get_ydl_common_opts(pin_android: bool = False) -> dict:
     class _NullYdlLogger:
         def debug(self, _msg: str) -> None:
@@ -670,6 +1006,9 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
         "windowsfilenames": os.name == "nt",
         "trim_file_name": 150,
     }
+    if session_cookies_present():
+        # The one-button route: cookies the extension collected for us.
+        opts["cookiefile"] = str(session_cookies_path())
     if pin_android:
         # Only for playback: format 18 (the streaming source) comes from the
         # android client. Downloads and format listings must NOT pin clients —
@@ -700,7 +1039,10 @@ async def ping():
             "ytdlp_stale": stale,
             # What the updater is doing, so the popup can say "restart to
             # finish the update" instead of the version changing silently.
-            "ytdlp_update": update_state}
+            "ytdlp_update": update_state,
+            # Video downloads merge two streams; without ffmpeg they fail.
+            # The popup says so before the attempt instead of after.
+            "ffmpeg_ok": ffmpeg_available()}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
@@ -849,10 +1191,7 @@ def get_formats(
     video_id = sanitize_video_id(video_id)
 
     try:
-        with yt_dlp.YoutubeDL(get_ydl_common_opts()) as ydl:  # type: ignore[arg-type]
-            info = ydl.extract_info(
-                f"https://www.youtube.com/watch?v={video_id}", download=False
-            )
+        info, _client = extract_youtube_info(video_id)
         return collect_and_dedupe_formats(info)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=public_download_error(exc))
@@ -1542,6 +1881,12 @@ def run_single_download(
     )
     mode = "audio" if is_audio_request else "video"
 
+    # "Best audio" is not one format. Asking for m4a first keeps the file
+    # playable in any player; opus/webm stays as the fallback for videos that
+    # have nothing else. A specific itag from the table is left alone.
+    if format_id == "bestaudio":
+        format_id = "bestaudio[ext=m4a]/bestaudio/best"
+
     def build_opts(fmt: str, with_subs: bool = True) -> dict:
         opts = {
             **get_ydl_common_opts(pin_android=(fmt == "18" and not source_url)),
@@ -1583,7 +1928,7 @@ def run_single_download(
             ]
         return opts
 
-    try:
+    def attempt_download() -> Exception | None:
         last_error: Exception | None = None
         subs_on = get_subtitle_settings()["enabled"]
         for fmt in (format_id or "best", fallback_fmt):
@@ -1609,6 +1954,46 @@ def run_single_download(
                             )
             if last_error is None:
                 break
+        if last_error is not None and not source_url:
+            # Every client refused so far: walk the token-free clients
+            # explicitly. None (yt-dlp's default) was already tried above.
+            for client in YOUTUBE_CLIENT_CHAIN:
+                if client is None:
+                    continue
+                try:
+                    opts = build_opts(format_id or "best", False)
+                    opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+                    with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+                        ydl.download([target_url])
+                    last_error = None
+                    break
+                except ValueError:
+                    raise  # user halted
+                except Exception as exc:  # noqa: BLE001 - next client
+                    if ADULT_BLOCKED in str(exc):
+                        raise
+                    last_error = exc
+        return last_error
+
+    try:
+        last_error = attempt_download()
+        if last_error is not None and is_rate_limited(str(last_error)):
+            # One wait and one retry: a 429 is a "not now", not a "no".
+            with _downloads_lock:
+                entry = ACTIVE_DOWNLOADS.get(dl_id)
+                if entry is not None:
+                    entry["phase"] = (
+                        "The site is limiting downloads - waiting 20 seconds..."
+                    )
+                    entry["state"] = "in_progress"
+            time.sleep(RATE_LIMIT_RETRY_DELAY_S)
+            stopped = False
+            with _downloads_lock:
+                entry = ACTIVE_DOWNLOADS.get(dl_id)
+                if entry is not None and entry.get("action") in ("paused", "cancelled"):
+                    stopped = True
+            if not stopped:
+                last_error = attempt_download()
         if last_error is not None:
             raise last_error
 
@@ -1697,8 +2082,9 @@ def get_link_formats(
     try:
         info = extract_link_info(url)
     except Exception as exc:
-        detail = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or "Could not read this link"
-        raise HTTPException(status_code=400, detail=detail[:400])
+        # One path for every failure: the plain sentence when there is one, the
+        # code the popup translates when there is not, never the raw line.
+        raise HTTPException(status_code=400, detail=public_download_error(exc))
 
     if is_adult_result(info):
         raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
@@ -1720,6 +2106,25 @@ def get_link_formats(
     return result
 
 
+def find_duplicate_download(
+    video_id: str, source_url: str | None, format_id: str | None
+) -> str | None:
+    """The id of an identical download already running, so a second click
+    does not download the same thing twice (and rename the first file)."""
+    with _downloads_lock:
+        for dl in ACTIVE_DOWNLOADS.values():
+            if dl.get("state") not in ("in_progress", "paused"):
+                continue
+            if format_id and dl.get("req_format_id") != format_id:
+                continue
+            if source_url:
+                if dl.get("req_source_url") == source_url:
+                    return dl.get("id")
+            elif dl.get("req_video_id") == video_id and not dl.get("req_source_url"):
+                return dl.get("id")
+    return None
+
+
 @app.get("/link/start")
 def start_link_download(
     url: str,
@@ -1734,6 +2139,11 @@ def start_link_download(
     url = resolve_link_url(url)
     ensure_link_allowed(url)
     safe_filename = ensure_basename_filename(filename) if filename else None
+
+    duplicate = find_duplicate_download(link_key_for_url(url), url, format_id)
+    if duplicate:
+        return {"status": "already_queued", "download_id": duplicate,
+                "duplicate": True, "renamed_old": False}
 
     key = link_key_for_url(url)
     dl_id, renamed_old = begin_download_entry(
@@ -1755,6 +2165,10 @@ async def start_download(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    duplicate = find_duplicate_download(video_id, None, format_id)
+    if duplicate:
+        return {"status": "already_queued", "download_id": duplicate,
+                "duplicate": True, "renamed_old": False}
     video_id = sanitize_video_id(video_id)
     safe_filename = ensure_basename_filename(filename) if filename else None
 
@@ -1914,7 +2328,12 @@ def playlist_batch_worker(batch_id: str) -> None:
             return
 
         if index < len(entries) - 1:
-            time.sleep(BATCH_INTER_ITEM_DELAY_S)
+            # YouTube's guest rate limit is the reason for the longer pause.
+            is_youtube = not batch.get("source_url")
+            time.sleep(
+                BATCH_INTER_ITEM_YOUTUBE_DELAY_S if is_youtube
+                else BATCH_INTER_ITEM_DELAY_S
+            )
 
     with _batches_lock:
         batch["state"] = "finished"
@@ -1952,9 +2371,16 @@ async def playlist_start(
                     detail="A batch for this playlist is already running",
                 )
 
+    is_mix = playlist_id.upper().startswith("RD")
+    end = body.end
+    mix_capped = False
+    if is_mix and (end is None or end > MIX_MAX_ITEMS):
+        end = MIX_MAX_ITEMS
+        mix_capped = True
+
     try:
         title, entries = extract_playlist_entries(
-            playlist_id, body.start, body.end
+            playlist_id, body.start, end
         )
     except HTTPException:
         raise
@@ -1999,7 +2425,9 @@ async def playlist_start(
     threading.Thread(
         target=playlist_batch_worker, args=(batch_id,), daemon=True
     ).start()
-    return {"batch_id": batch_id, "total": len(entries), "title": title}
+    return {"batch_id": batch_id, "total": len(entries), "title": title,
+            "is_mix": is_mix, "capped": mix_capped,
+            "cap": MIX_MAX_ITEMS if mix_capped else None}
 
 
 @app.get("/playlist/batches")
@@ -2396,8 +2824,10 @@ class NoPlayableAudioError(RuntimeError):
         if rolled_back:
             detail = f"{detail}. yt-dlp {rolled_back} restored; restart the engine to use it"
         elif last_error is not None:
-            # The video was read but a client still failed: say what yt-dlp said.
-            detail = f"{detail}. yt-dlp said: {public_download_error(last_error)}"
+            # The video was read but a client still failed: say what yt-dlp said,
+            # or the code when the cause has one the extension can act on.
+            code = classify_engine_error(last_error)
+            detail = code if code else f"{detail}. yt-dlp said: {public_download_error(last_error)}"
         elif attempts:
             detail = f"{detail} ({attempts[-1]})"
         super().__init__(detail)
@@ -2424,6 +2854,12 @@ def _is_client_retryable_error(exc: Exception) -> bool:
             "no such client",
             "failed to extract any player response",
             "no formats",
+            # YouTube serves a stale player response when the page it built
+            # the request from is old, and says so in these words. Another
+            # client, or the same client a moment later, usually answers.
+            "needs to be reloaded",
+            "reload the page",
+            "player response is stale",
         )
     )
 
@@ -2733,7 +3169,40 @@ def proxy_audio(
     )
 
 
+ENGINE_PORT = 18743
+
+
+def _port_in_use(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.4)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _engine_already_there(port: int) -> bool:
+    """True when the program holding the port is this engine, not a stranger."""
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/ping", timeout=2
+        ) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        return payload.get("engine") == "savezone"
+    except Exception:
+        return False
+
+
 if __name__ == "__main__":
-    print("Starting yt-dlp local extractor API on http://127.0.0.1:18743")
+    if _port_in_use(ENGINE_PORT):
+        if _engine_already_there(ENGINE_PORT):
+            print(
+                f"SaveZone engine is already running on port {ENGINE_PORT}. "
+                "Nothing to start."
+            )
+            raise SystemExit(0)
+        print(
+            f"Port {ENGINE_PORT} is held by another program, so SaveZone cannot "
+            "start. Close that program (or restart Windows) and run SaveZone again."
+        )
+        raise SystemExit(1)
+    print(f"Starting yt-dlp local extractor API on http://127.0.0.1:{ENGINE_PORT}")
     print("Engine strictly silences HTTP access logs for clean terminal output.")
-    uvicorn.run(app, host="127.0.0.1", port=18743, access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=ENGINE_PORT, access_log=False)

@@ -90,7 +90,20 @@
         <line x1="12" y1="8" x2="12" y2="12" />
         <line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
-      <span data-i18n="restricted">Feature restricted to YouTube video pages.</span>
+      <span data-i18n="restricted">This page has no video to work with. Open a YouTube video or playlist, or paste any link in the field below.</span>
+    </div>
+
+    <!-- Engine offline: the one state that is not a download problem -->
+    <div id="engineOfflineBar" class="manual-alert engine-offline-bar" style="display: none;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="16" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12.01" y2="8" />
+      </svg>
+      <span id="engineOfflineText" data-i18n="engine_offline_action">SaveZone's engine is not running. Start it with START_SaveZone.cmd.</span>
+      <button id="engineStartBtn" class="engine-offline-btn" data-i18n="engine_start_btn">Start the engine</button>
+      <button id="engineSetupLink" class="engine-offline-link" data-i18n="engine_setup_where">Where is it?</button>
     </div>
 
     <!-- Manual Alert -->
@@ -312,6 +325,15 @@
           <button id="savePathCancelBtn" data-i18n="cancel" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;">Cancel</button>
           <button id="savePathSaveBtn" style="background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:4px 10px; font-size:9px; cursor:pointer;" data-i18n="save">Save</button>
         </div>
+      </div>
+      <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:6px;">
+        <span class="setting-label" title="The extension reads this browser's cookies for YouTube and hands them to the engine. No files, no exports." data-i18n="session_label">Use my browser session</span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button id="sessionBtn" style="flex:1; background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); padding:5px 10px; font-size:9px; cursor:pointer;" data-i18n="session_btn">Use my browser session</button>
+          <button id="sessionOffBtn" style="background:var(--bg-primary); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 10px; font-size:9px; cursor:pointer;" data-i18n="session_off_btn">Stop</button>
+        </div>
+        <div id="sessionStatus" style="font-size:9px; color:var(--text-muted);" data-i18n="session_hint">One click reads this browser's cookies for YouTube and hands them to the engine. Nothing is exported and nothing leaves this machine except to the site itself.</div>
+        <button id="sessionSigninBtn" style="display:none; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm); padding:5px 10px; font-size:9px; cursor:pointer;" data-i18n="session_open_signin">Open the YouTube sign-in page</button>
       </div>
       <div class="setting-row">
         <span class="setting-label" title="Saves .srt subtitle files next to downloaded videos and audio" data-i18n="save_subtitles">Save subtitles</span>
@@ -627,6 +649,7 @@
     </div>
   </div>
   <script src="i18n.js"></script>
+  <script src="session_cookies.js"></script>
   <script src="download_names.js"></script>
   <script src="popup.js"></script>
 </body>

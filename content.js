@@ -705,7 +705,9 @@ let preferredAudioLang = null;
       if (!res.ok) {
         let detail = '';
         try { detail = (await res.json()).detail || ''; } catch (e) { /* ignore */ }
-        renderCaption(detail || 'No captions available for this video', true);
+        // A code means nothing in a caption bar; a cleaned sentence is readable.
+        const captionReason = engineFailureCode(detail) ? '' : cleanEngineSentence(detail);
+        renderCaption(captionReason || 'No captions available for this video', true);
         return;
       }
       const data = await res.json();
@@ -798,6 +800,133 @@ let preferredAudioLang = null;
 
   function setUserFacingErrorState(error) {
     lastUserFacingError = error ? { ...error } : null;
+  }
+
+  // The engine answers failures with a code or a plain sentence. This is the
+  // only place that decides what the overlay says, so a raw HTTP body never
+  // becomes the message. Mirrors the popup's mapper.
+  const ENGINE_FAILURE_TEXT = {
+    PAGE_STALE: {
+      title: 'YouTube sent SaveZone out-of-date video data',
+      message: 'YouTube answered with a player response built for an older page, and a fresh request did not fix it.',
+      hint: 'Reloading the page clears it. SaveZone has already tried once on its own.',
+      action: 'reload'
+    },
+    SIGN_IN_REQUIRED: {
+      title: 'YouTube is asking to confirm this session',
+      message: 'YouTube wants a signed-in session before it will hand over the audio.',
+      hint: 'Open SaveZone and press "Use my browser session", then try again.'
+    },
+    SESSION_EXPIRED: {
+      title: 'Your YouTube session has expired',
+      message: 'The cookies SaveZone saved are no longer accepted.',
+      hint: 'Open SaveZone and press "Use my browser session" to refresh them.'
+    },
+    DRM_PROTECTED: {
+      title: 'This video is protected',
+      message: 'YouTube serves this one with DRM, which SaveZone cannot play.',
+      hint: 'Watch it in the normal player.'
+    },
+    AGE_RESTRICTED: {
+      title: 'This video is age-restricted',
+      message: 'YouTube will not release the audio for an age-restricted video, even with cookies.',
+      hint: 'Watch it in the normal player.'
+    },
+    LIVE_STREAM: {
+      title: 'This is a live stream',
+      message: 'SaveZone can only play a live stream while it is running.',
+      hint: 'Try again once it has ended, or watch it live.'
+    },
+    NO_MEDIA: {
+      title: 'This page has no audio SaveZone can read',
+      message: 'YouTube returned no playable audio for this video.',
+      hint: 'Open a normal video, or watch this one in the player.'
+    },
+    RATE_LIMITED: {
+      title: 'YouTube is limiting requests right now',
+      message: 'Too many requests came from this connection in a short time.',
+      hint: 'Wait a minute, then press Try Again.'
+    },
+    NO_FFMPEG: {
+      title: 'The audio engine is missing a component',
+      message: 'ffmpeg is not available to the engine on this machine.',
+      hint: 'Run SETUP_Windows.cmd again, or run SAVEZONE_REPORT.cmd and share the report.'
+    },
+    ADULT_BLOCKED: {
+      title: 'SaveZone does not play this',
+      message: 'This video is blocked by the adult-content filter.',
+      hint: 'Watch it in the normal player.'
+    },
+    EXTENSION_STALE: {
+      title: 'SaveZone was reloaded',
+      message: 'This tab is still running the previous copy of SaveZone, so it can no longer talk to the browser.',
+      hint: 'Reloading the page reconnects it. Nothing is wrong with the engine.',
+      action: 'reload'
+    },
+    UNKNOWN_ERROR: {
+      title: 'Audio mode could not start',
+      message: 'The local engine could not prepare the audio for this video.',
+      hint: 'Try again. If it keeps happening, run SAVEZONE_REPORT.cmd and share the report.'
+    }
+  };
+
+  function engineFailureCode(text) {
+    const raw = String(text || '');
+    const known = Object.keys(ENGINE_FAILURE_TEXT);
+    for (let i = 0; i < known.length; i += 1) {
+      if (raw.indexOf(known[i]) !== -1) return known[i];
+    }
+    // yt-dlp's own words, when the engine passed them through unclassified.
+    if (/needs to be reloaded|reload the page|player response is stale/i.test(raw)) return 'PAGE_STALE';
+    if (/confirm you.{0,3}re not a bot|sign in to confirm/i.test(raw)) return 'SIGN_IN_REQUIRED';
+    if (/\bdrm\b|widevine|playready/i.test(raw)) return 'DRM_PROTECTED';
+    if (/age[- ]restrict|confirm your age/i.test(raw)) return 'AGE_RESTRICTED';
+    if (/is live|live event will begin|premieres in/i.test(raw)) return 'LIVE_STREAM';
+    if (/http error 429|too many requests|rate.?limit/i.test(raw)) return 'RATE_LIMITED';
+    if (/ffmpeg (?:is )?not (?:found|installed)/i.test(raw)) return 'NO_FFMPEG';
+    return null;
+  }
+
+  // A sentence the engine sent that is safe to show: no flags, no URLs, no
+  // JSON, no traceback. Anything else becomes the generic card.
+  function cleanEngineSentence(text) {
+    const raw = String(text || '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+    if (!raw) return '';
+    if (/^[{[]/.test(raw)) return '';
+    if (/https?:\/\/|--[a-z]|traceback|yt_dlp|yt-dlp\./i.test(raw)) return '';
+    return raw.slice(0, 240);
+  }
+
+  function describeEngineFailure(status, text) {
+    const code = engineFailureCode(text);
+    if (code && ENGINE_FAILURE_TEXT[code]) return { ...ENGINE_FAILURE_TEXT[code], code };
+    if (status === 401 || status === 403) {
+      return {
+        title: 'SaveZone could not connect securely',
+        message: 'The local engine rejected this request before it could load audio.',
+        hint: 'Reload the page or restart the local engine, then try again.'
+      };
+    }
+    if (status >= 500) {
+      return {
+        title: 'The local audio engine had a problem',
+        message: 'SaveZone reached the local engine, but it failed while preparing this stream.',
+        hint: 'Wait a moment and try again. If it keeps happening, restart the local engine.'
+      };
+    }
+    const sentence = cleanEngineSentence(text);
+    if (sentence) {
+      return {
+        title: 'SaveZone could not prepare this video',
+        message: sentence,
+        hint: 'Try again, or switch back to normal video playback.'
+      };
+    }
+    return {
+      title: 'Audio mode could not start',
+      message: 'SaveZone could not prepare the audio stream for this video.',
+      hint: 'Try again, or switch back to normal video playback.'
+    };
   }
 
   function clearUserFacingErrorState() {
@@ -2358,7 +2487,13 @@ let preferredAudioLang = null;
     playerEl.appendChild(errorOverlay);
 
     const retryBtn = document.getElementById('yt-error-retry-btn');
-    if (retryBtn) {
+    if (retryBtn && errorInfo.action === 'reload') {
+      // The one case a reload really is the fix: say so on the button, and do it.
+      retryBtn.textContent = 'Reload the page';
+      retryBtn.addEventListener('click', () => {
+        window.location.reload();
+      });
+    } else if (retryBtn) {
       retryBtn.addEventListener('click', () => {
         const errorOverlay = document.getElementById('yt-audio-error-overlay');
         if (errorOverlay) errorOverlay.remove();
@@ -2496,6 +2631,7 @@ let preferredAudioLang = null;
     const activeController = controller || new AbortController();
     let didTimeout = false;
     let timeout = null;
+    let staleRetryUsed = false;
     clearUserFacingErrorState();
 
     try {
@@ -2518,6 +2654,26 @@ let preferredAudioLang = null;
         const text = await response.text().catch(() => '');
         let failureStatus = response.status;
         let failureText = text;
+
+        // YouTube answers with a player response built from a stale page when
+        // the request looks old ("The page needs to be reloaded"). The engine
+        // already walks its other clients; if it still says so, ask once more
+        // after a short pause instead of telling him to reload a page that
+        // SaveZone can refresh itself.
+        if (!staleRetryUsed && engineFailureCode(failureText) === 'PAGE_STALE') {
+          staleRetryUsed = true;
+          debugLog('[SaveZone] Stale player response; asking the engine once more');
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          const staleQuery = (fetchUrl.indexOf('?') === -1 ? '?' : '&') + 'fresh=1';
+          const retry = await engineFetchViaBackground(fetchUrl + staleQuery);
+          if (retry.ok) {
+            response = retry;
+            debugLog('[SaveZone] The second request resolved the stream');
+          } else {
+            failureStatus = retry.status;
+            failureText = await retry.text().catch(() => '');
+          }
+        }
         // A format id saved on another video may not exist on this one; the
         // engine then answers 400 with yt-dlp's "Requested format is not
         // available". Ask once more with the engine's own format choice before
@@ -2538,7 +2694,9 @@ let preferredAudioLang = null;
           }
         }
         if (!response.ok) {
-          console.warn(`Server returned ${failureStatus}: ${failureText.substring(0, 100)}`);
+          const failureCode = engineFailureCode(failureText);
+          console.warn(`SaveZone engine answered ${failureStatus} for /stream (${failureCode || 'no code'})`);
+          if (failureCode) debugLog('[SaveZone] Engine detail:', failureCode);
           const formatFailure = !!(PS && PS.isFormatErrorDetail(failureText));
           if (formatFailure) {
             setUserFacingErrorState({
@@ -2565,16 +2723,21 @@ let preferredAudioLang = null;
               hint: 'Try again, or switch back to normal video playback.'
             });
           }
-          // A server error must be readable, not hidden behind a generic card.
-          // A format error already has its own explanation above, and yt-dlp's
-          // raw line would only replace it with jargon.
-          try {
-            const detail = JSON.parse(failureText).detail;
-            if (!formatFailure && typeof detail === 'string' && detail && lastUserFacingError) {
-              lastUserFacingError.message = detail.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 350);
-              lastUserFacingError.hint = 'Run SAVEZONE_REPORT.cmd and share the report if this continues.';
-            }
-          } catch (_) { /* non-JSON errors keep the safe default */ }
+          // A server error must be readable, but readable is not the same as
+          // raw: the card is built from the code when there is one, and from a
+          // cleaned sentence otherwise. The raw body never becomes the message.
+          if (!formatFailure && lastUserFacingError) {
+            let detail = '';
+            try {
+              const parsed = JSON.parse(failureText);
+              detail = typeof parsed.detail === 'string' ? parsed.detail : '';
+            } catch (_) { detail = ''; }
+            const described = describeEngineFailure(failureStatus, detail || failureText);
+            lastUserFacingError.title = described.title;
+            lastUserFacingError.message = described.message;
+            lastUserFacingError.hint = described.hint;
+            if (described.action) lastUserFacingError.action = described.action;
+          }
           return null;
         }
       }
@@ -2615,6 +2778,11 @@ let preferredAudioLang = null;
             hint: 'Check your connection or let the engine finish warming up, then try again.'
           });
         }
+      } else if (/extension context invalidated|message port closed|receiving end does not exist|context invalidated/i.test(String(error && error.message))) {
+        // The extension was reloaded or updated while this tab stayed open.
+        // The engine is fine and a reload of the page is the whole fix.
+        console.warn('SaveZone was reloaded; this page needs one refresh to reconnect.');
+        setUserFacingErrorState({ ...ENGINE_FAILURE_TEXT.EXTENSION_STALE, code: 'EXTENSION_STALE' });
       } else if (error.name === 'TypeError' && error.message.includes('JSON')) {
         console.warn('Server returned non-JSON response. Check server logs.');
         setUserFacingErrorState({
@@ -2626,8 +2794,8 @@ let preferredAudioLang = null;
         console.warn('Failed to fetch from local yt-dlp proxy:', error.name, error.message);
         setUserFacingErrorState({
           title: 'SaveZone could not reach the local engine',
-          message: 'The request for this video failed before audio playback could begin.',
-          hint: 'Make sure the local engine is running, then try again.'
+          message: 'The engine that plays YouTube through SaveZone is not running.',
+          hint: 'Start it with START_SaveZone.cmd in the SaveZone folder, then try again.'
         });
       }
       clearTimeout(timeout);
@@ -4164,7 +4332,12 @@ let preferredAudioLang = null;
 
 
   safeAddListener(chrome.runtime && chrome.runtime.onMessage, (message, sender, sendResponse) => {
-    if (message.type === 'PLAY') {
+    if (message.type === 'GET_PAGE_URL') {
+      // YouTube navigates without a reload; the tab URL the popup sees can lag
+      // behind. The page itself always knows where it is.
+      sendResponse({ url: location.href, title: document.title || '' });
+      return true;
+    } else if (message.type === 'PLAY') {
       if (audioElement && audioElement.paused) {
         playMedia(audioElement, 'popup-play').catch(e => debugLog('Play failed:', e && e.name));
       }

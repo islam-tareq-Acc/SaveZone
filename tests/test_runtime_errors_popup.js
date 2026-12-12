@@ -184,7 +184,31 @@ function jsonResponse(status, body) {
     }
   });
   await assert.rejects(context.apiFetch('/formats/BNymYygdPZM', { timeoutMs: 30 }), (error) => {
-    assert.equal(error.name, 'EngineTimeoutError', 'a hang is reported as a timeout');
+    assert.equal(error.name, 'EngineOfflineError', 'a hang with no engine behind it is "not running", not a timeout');
+    assert.equal(error.code, 'ENGINE_OFFLINE');
+    assert.ok(!/\/formats/.test(error.message), 'the request path is not in the words he reads');
+    assert.equal(error.debugPath, '/formats/BNymYygdPZM', 'the path is kept for the log, not for the panel');
+    return true;
+  });
+
+  // ── engine alive but the site is slow: different words, same no-path rule ──
+  fetchImpl = (url, init) => {
+    if (String(url).endsWith('/ping')) {
+      return Promise.resolve(jsonResponse(200, JSON.stringify({ status: 'ok', engine: 'savezone' })));
+    }
+    return new Promise((resolve, reject) => {
+      if (init && init.signal && init.signal.addEventListener) {
+        init.signal.addEventListener('abort', () => {
+          const error = new Error('The operation was aborted.');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      }
+    });
+  };
+  await assert.rejects(context.apiFetch('/formats/BNymYygdPZM', { timeoutMs: 30 }), (error) => {
+    assert.equal(error.name, 'EngineSlowError', 'a live engine that is slow says so');
+    assert.ok(!/\/formats/.test(error.message), 'and still does not print the path');
     return true;
   });
 
