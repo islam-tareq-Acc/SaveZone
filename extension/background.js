@@ -156,8 +156,27 @@ function isEngineUnreachableError(error) {
   return msg.includes('failed to fetch') || msg.includes('networkerror');
 }
 
+// Storage can fail while the worker is being torn down; a rejected promise
+// there kills the message handler that awaited it.
+async function safeStorageGet(keys) {
+  try {
+    return (await chrome.storage.local.get(keys)) || {};
+  } catch (error) {
+    return {};
+  }
+}
+
+async function safeStorageSet(items) {
+  try {
+    await chrome.storage.local.set(items);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
 async function getSessionStates() {
-  const result = await chrome.storage.local.get([SESSION_STATES_KEY, LEGACY_SESSION_KEY]);
+  const result = await safeStorageGet([SESSION_STATES_KEY, LEGACY_SESSION_KEY]);
   const sessionStates = result[SESSION_STATES_KEY];
   if (sessionStates && typeof sessionStates === 'object') {
     return sessionStates;
@@ -171,10 +190,12 @@ async function getSessionStates() {
 }
 
 async function setSessionStates(sessionStates) {
-  await chrome.storage.local.set({
-    [SESSION_STATES_KEY]: sessionStates
-  });
-  await chrome.storage.local.remove(LEGACY_SESSION_KEY);
+  await safeStorageSet({ [SESSION_STATES_KEY]: sessionStates });
+  try {
+    await chrome.storage.local.remove(LEGACY_SESSION_KEY);
+  } catch (error) {
+    /* nothing to migrate away from */
+  }
 }
 
 async function updateSessionStateForTab(tabId, updater) {
@@ -197,19 +218,19 @@ async function removeSessionStateForTab(tabId) {
   delete sessionStates[String(tabId)];
   await setSessionStates(sessionStates);
 
-  const lastActive = await chrome.storage.local.get(LAST_ACTIVE_SESSION_TAB_KEY);
+  const lastActive = await safeStorageGet(LAST_ACTIVE_SESSION_TAB_KEY);
   if (lastActive[LAST_ACTIVE_SESSION_TAB_KEY] === tabId) {
     await chrome.storage.local.remove(LAST_ACTIVE_SESSION_TAB_KEY);
   }
 }
 
 async function setLastActiveSessionTab(tabId) {
-  await chrome.storage.local.set({ [LAST_ACTIVE_SESSION_TAB_KEY]: tabId });
+  await safeStorageSet({ [LAST_ACTIVE_SESSION_TAB_KEY]: tabId });
 }
 
 async function getPreferredSessionForPopup() {
   const [storageResult, tabResult] = await Promise.all([
-    chrome.storage.local.get([SESSION_STATES_KEY, LEGACY_SESSION_KEY, LAST_ACTIVE_SESSION_TAB_KEY]),
+    safeStorageGet([SESSION_STATES_KEY, LEGACY_SESSION_KEY, LAST_ACTIVE_SESSION_TAB_KEY]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
 
@@ -462,7 +483,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       history[today].duration = (history[today].duration || 0) + seconds;
       history[today].used = (history[today].used || 0) + bytesUsed;
 
-      chrome.storage.local.set({ usageHistory: history });
+      // An unhandled rejection here used to be the only trace of a lost stat.
+      chrome.storage.local.set({ usageHistory: history })
+        .catch((error) => console.warn('[SaveZone] could not save usage history:', error && error.name));
 
       let totalDur = 0;
       let totalUsed = 0;

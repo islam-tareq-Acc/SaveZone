@@ -10,6 +10,8 @@
   const STR = {
     // header
     engine_offline: 'Engine offline',
+    engine_outdated: 'update needed',
+    engine_restart_needed: 'restart to finish the update',
     starting_engine: 'Starting engine...',
     title_copy_link: 'Copy video link + title',
     title_refresh: 'Refresh',
@@ -42,6 +44,8 @@
     default: 'Default',
     save: 'Save',
     save_subtitles: 'Save subtitles',
+    notification_sounds: 'Notification sounds',
+    sounds_failed: 'The browser blocked the sound. Try again from this popup.',
     subtitle_languages: 'Subtitle languages',
     audio_language: 'Audio Language',
     original: 'Original',
@@ -217,6 +221,8 @@
   };
   const AR = {
     engine_offline: 'المحرك غير متصل',
+    engine_outdated: 'تحديث مطلوب',
+    engine_restart_needed: 'أعد تشغيل المحرك لإكمال التحديث',
     starting_engine: 'جاري تشغيل المحرك...',
     title_copy_link: 'نسخ رابط الفيديو والعنوان',
     title_refresh: 'تحديث',
@@ -246,6 +252,8 @@
     default: 'افتراضي',
     save: 'حفظ',
     save_subtitles: 'حفظ الترجمة',
+    notification_sounds: 'أصوات التنبيه',
+    sounds_failed: 'المتصفح منع الصوت. جرّب تاني من النافذة دي.',
     subtitle_languages: 'لغات الترجمة',
     audio_language: 'لغة الصوت',
     original: 'الأصلية',

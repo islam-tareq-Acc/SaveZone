@@ -9,23 +9,44 @@
   const registry = new Map();
   let listening = false;
 
-  function ensureListener() {
-    if (listening || !root.chrome || !chrome.runtime || !chrome.runtime.onMessage) return;
-    listening = true;
-    chrome.runtime.onMessage.addListener((msg) => {
-      if (!msg || msg.type !== 'RA_EVT') return false;
-      const inst = registry.get(msg.id);
-      if (inst) inst._onEvent(msg.event, msg.state || {});
+  function hasContext() {
+    try {
+      return Boolean(root.chrome && chrome.runtime && chrome.runtime.id);
+    } catch (e) {
       return false;
-    });
+    }
+  }
+
+  function lastRuntimeError() {
+    try {
+      return (root.chrome && chrome.runtime && chrome.runtime.lastError) || null;
+    } catch (e) {
+      return { message: 'Extension context invalidated' };
+    }
+  }
+
+  function ensureListener() {
+    if (listening || !hasContext() || !chrome.runtime.onMessage) return;
+    try {
+      chrome.runtime.onMessage.addListener((msg) => {
+        if (!msg || msg.type !== 'RA_EVT') return false;
+        const inst = registry.get(msg.id);
+        if (inst) inst._onEvent(msg.event, msg.state || {});
+        return false;
+      });
+      listening = true;
+    } catch (e) {
+      // A reloaded extension leaves this page without a runtime to listen on.
+    }
   }
 
   function sendCommand(payload) {
     return new Promise((resolve, reject) => {
       try {
         chrome.runtime.sendMessage(payload, (res) => {
-          if (chrome.runtime.lastError || !res) {
-            reject(new Error((chrome.runtime.lastError && chrome.runtime.lastError.message) || 'No response from SaveZone background'));
+          const lastError = lastRuntimeError();
+          if (lastError || !res) {
+            reject(new Error((lastError && lastError.message) || 'No response from SaveZone background'));
           } else {
             resolve(res);
           }
