@@ -1,9 +1,11 @@
 import base64
+import ipaddress
 import json
 from datetime import date
 import logging
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -288,6 +290,8 @@ def sanitize_link_url(url: str) -> str:
     netloc = urlsplit(url).netloc
     if not netloc or "@" in netloc:
         raise HTTPException(status_code=400, detail="URLs with credentials are not allowed")
+    if is_private_host(host_of(url)):
+        raise HTTPException(status_code=400, detail="Local network links are not allowed")
     return url
 
 
@@ -348,6 +352,31 @@ ADULT_EXTRACTORS = frozenset({
     "tnaflixnetworkembed", "txxx", "xhamster", "xhamsterembed", "xhamsteruser",
     "xnxx", "xvideos", "xxxymovies", "youjizz", "youporn", "zenporn",
 })
+
+
+def _is_private_ip(value: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return (ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+def is_private_host(host: str) -> bool:
+    """True for loopback, private, link-local and internal hosts."""
+    name = (host or "").strip().strip("[]").lower().rstrip(".")
+    if not name:
+        return True
+    if name == "localhost" or name.endswith((".localhost", ".local", ".internal")):
+        return True
+    if _is_private_ip(name):
+        return True
+    try:
+        infos = socket.getaddrinfo(name, None)
+    except OSError:
+        return False  # let yt-dlp report the real problem
+    return any(_is_private_ip(info[4][0]) for info in infos)
 
 
 def host_of(url: str) -> str:
@@ -520,10 +549,16 @@ def resolve_link_url(url: str) -> str:
             req = urllib.request.Request(current, headers={"User-Agent": BROWSER_UA})
             with opener.open(req, timeout=10) as resp:
                 final = resp.geturl() or current
-            return final if re.match(r"^https?://", final, flags=re.IGNORECASE) else current
+            if not re.match(r"^https?://", final, flags=re.IGNORECASE):
+                return current
+            if is_private_host(host_of(final)):
+                raise HTTPException(status_code=400, detail="Local network links are not allowed")
+            return final
         except _RedirectCaptured as hop:
             if not re.match(r"^https?://", hop.url, flags=re.IGNORECASE):
                 return current
+            if is_private_host(host_of(hop.url)):
+                raise HTTPException(status_code=400, detail="Local network links are not allowed")
             current = hop.url
         except Exception:
             return current

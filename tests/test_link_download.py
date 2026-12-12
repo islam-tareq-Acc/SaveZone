@@ -194,7 +194,10 @@ def test_link_resume_uses_source_url(env, monkeypatch, fake_site):
     assert captured and all(u == "https://clips.example.com/watch/abc" for u in captured)
 
 
-def test_resolve_link_url_follows_redirect(env, fake_site):
+def test_resolve_link_url_follows_redirect(env, fake_site, monkeypatch):
+    # The local server stands in for a remote site; the SSRF guard has its own
+    # test, so let this one exercise redirect unwrapping only.
+    monkeypatch.setattr(server, "is_private_host", lambda host: False)
     # /r redirects to the media URL on the same local server
     import urllib.request as ur
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -241,6 +244,9 @@ def test_link_formats_retries_once_then_succeeds(env, monkeypatch, fake_site):
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg needed")
 def test_link_start_unwraps_redirect_before_download(env, monkeypatch, fake_site):
     patch_link_ydl(monkeypatch, fake_site)
+    # The local server stands in for a remote shortener; the SSRF guard has its
+    # own test, so this one keeps testing redirect unwrapping.
+    monkeypatch.setattr(server, "is_private_host", lambda host: False)
     # local shortener that 302s to the (fake) canonical clips URL
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass

@@ -197,6 +197,20 @@ def test_link_start_blocks_after_redirect(env, monkeypatch):
     assert started == []
 
 
+def test_link_rejects_private_hosts(env, monkeypatch):
+    """Loopback, link-local and internal hosts never reach yt-dlp (SSRF)."""
+    called = []
+    monkeypatch.setattr(server, "extract_link_info", lambda url: called.append(url) or GOOD_INFO)
+    for url in ["http://127.0.0.1:18743/ping",
+                "http://169.254.169.254/latest/meta-data/",
+                "http://localhost/",
+                "http://[::1]/"]:
+        with TestClient(server.app) as c:
+            r = c.get("/link/formats", params={"url": url}, headers=AUTH)
+        assert r.status_code == 400, url
+    assert called == []
+
+
 def test_clean_link_still_works(env, monkeypatch):
     monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
     monkeypatch.setattr(server, "extract_link_info", lambda url: GOOD_INFO)
