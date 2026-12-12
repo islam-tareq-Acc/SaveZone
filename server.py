@@ -926,6 +926,9 @@ def playlist_info(
         _playlist_info_cache[playlist_id] = {
             "payload": payload, "ts": time.time()
         }
+        _prune_expired(
+            _playlist_info_cache, time.time(), PLAYLIST_INFO_TTL_SECONDS, "ts", PLAYLIST_CACHE_MAX_ENTRIES
+        )
     return payload
 
 
@@ -2352,6 +2355,7 @@ def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
     }
     with _stream_url_cache_lock:
         _stream_url_cache[cache_key] = entry
+        _prune_expired(_stream_url_cache, now, 0, "expires", STREAM_CACHE_MAX_ENTRIES)
     return entry
 
 
@@ -2404,6 +2408,7 @@ def get_stream(
             # so the follow-up /audio call (play_url pins the format) hits.
             _stream_url_cache[f"{video_id}:{format_id or 'default'}"] = entry
             _stream_url_cache[f"{video_id}:{chosen['format_id']}"] = entry
+            _prune_expired(_stream_url_cache, time.time(), 0, "expires", STREAM_CACHE_MAX_ENTRIES)
 
         audio_params = {"t": API_AUTH_TOKEN}
         if chosen["format_id"]:
