@@ -65,7 +65,7 @@
 
 التشغيل السريع (مع مراقبة صحة السيرفر وإعادة تشغيل تلقائية):
 - ماك/لينكس: `./run_engine.sh`
-- ويندوز PowerShell: `.\run_engine.ps1`
+- ويندوز: `START_SaveZone.cmd` (تشغيل عادي) أو `START_Visible_Debug.cmd` (بشاشة ظاهرة)
 
 تشغيل مرة واحدة في الوضع الظاهر (للتجريب):
 - ماك/لينكس: `./start_audio_engine.sh` أو `./run_engine.sh --foreground`
@@ -76,8 +76,7 @@
 - فحص شامل للمتطلبات: `./start_audio_engine.sh --doctor`
 
 ويندوز:
-- مؤقت: دبل كليك على `start_audio_engine.bat`
-- دائم/إلغاء: `start_audio_engine.bat --install` / `start_audio_engine.bat --uninstall`
+- ويندوز: `START_SaveZone.cmd` للتشغيل اليومي، و`ENABLE_StartAtLogin.cmd` للفتح مع الويندوز، و`STOP_SaveZone.cmd` للإيقاف
 
 ملاحظات خدمة لينكس:
 - بيستخدم `systemd --user` لو متاح
@@ -88,7 +87,7 @@
 - انسخ المشروع كله (بما فيه `.venv`) للجهاز التاني
 - شغّل من غير sync:
   - ماك/لينكس: `./start_audio_engine.sh --no-sync`
-  - ويندوز: `start_audio_engine.bat --no-sync`
+  - ويندوز: مش محتاج uv. `SETUP_Windows.cmd` بيجهّز بيئة خاصة في `%LOCALAPPDATA%\SaveZone\runtime`.
 
 ---
 
@@ -129,12 +128,11 @@
 ## حل المشاكل
 
 - **"Engine offline" في الإضافة**: المحرك غالبًا بيقوم لوحده عن طريق الـ native host. لو لسه واقف: ماك/لينكس `./start_audio_engine.sh` (أو ثبّته كخدمة بـ `--install`)، ويندوز `START_SaveZone.cmd` بعد ما تشغّل `SETUP_Windows.cmd` مرة.
-- **البورت `18743` مشغول**: وقّف المحرك الشغال (`./start_audio_engine.sh --uninstall` أو `start_audio_engine.bat --uninstall`) أو حرر البورت.
+- **البورت `18743` مشغول**: وقّف المحرك الشغال (`./start_audio_engine.sh --uninstall` أو `STOP_SaveZone.cmd`) أو حرر البورت.
 - **`uv` مش موجود**:
   - ثبّته بنفسك، أو
   - خليه السكريبت يثبّته:
     - ماك/لينكس: `./start_audio_engine.sh --bootstrap-uv` (محتاج `curl` + نت)
-    - ويندوز: `start_audio_engine.bat --bootstrap-uv` (محتاج PowerShell + نت)
 - **التحميلات بتفشل بـ `HTTP 403` / بتقف في نصها / الجودة نزلت 360p**:
   ده معناه إن يوتيوب ضيّقت الوصول تاني (حرب مستمرة من 2024 بينهم وبين أدوات التحميل). حدّث نسخة `yt-dlp` المثبتة وأعد تشغيل المحرك:
 

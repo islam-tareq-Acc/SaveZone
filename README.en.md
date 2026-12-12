@@ -63,7 +63,7 @@ The local engine runs on `http://127.0.0.1:18743`.
 
 Quick start (with health monitoring / auto-restart):
 - Mac/Linux: `./run_engine.sh`
-- Windows PowerShell: `.\run_engine.ps1`
+- Windows: `START_SaveZone.cmd` (normal run) or `START_Visible_Debug.cmd` (visible window)
 
 One-shot foreground (for debugging):
 - Mac/Linux: `./start_audio_engine.sh` or `./run_engine.sh --foreground`
@@ -74,8 +74,7 @@ Install as a persistent service:
 - Preflight checks: `./start_audio_engine.sh --doctor`
 
 Windows:
-- Temporary: double-click `start_audio_engine.bat`
-- Persistent/uninstall: `start_audio_engine.bat --install` / `start_audio_engine.bat --uninstall`
+- Windows: `START_SaveZone.cmd` for daily use, `ENABLE_StartAtLogin.cmd` to start with Windows, `STOP_SaveZone.cmd` to stop it
 
 Linux service notes:
 - Uses `systemd --user` when available.
@@ -86,7 +85,7 @@ Offline/locked-down machines:
 - Copy the project (including `.venv`) to the target machine
 - Start without syncing:
   - Mac/Linux: `./start_audio_engine.sh --no-sync`
-  - Windows: `start_audio_engine.bat --no-sync`
+  - Windows: no uv needed. `SETUP_Windows.cmd` prepares a private environment in `%LOCALAPPDATA%\SaveZone\runtime`.
 
 ---
 
@@ -128,12 +127,11 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 ## Troubleshooting
 
 - “Engine offline” in the extension: the engine usually starts itself through the native host. If it is still down: Mac/Linux `./start_audio_engine.sh` (or `--install` to register the service), Windows `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
-- Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `start_audio_engine.bat --uninstall`) or free the port.
+- Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `STOP_SaveZone.cmd`) or free the port.
 - `uv` not found:
   - Install `uv` yourself, or
   - Bootstrap it:
     - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
-    - Windows: `start_audio_engine.bat --bootstrap-uv` (requires PowerShell + network)
 - Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). Update the pinned `yt-dlp` and restart the engine:
 
   Mac/Linux:
