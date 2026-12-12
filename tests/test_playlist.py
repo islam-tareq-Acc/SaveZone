@@ -132,10 +132,10 @@ def test_worker_downloads_all_in_order(monkeypatch):
     batch = make_batch()
     order = []
 
-    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None):
+    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None, **kwargs):
         return f"dl-{video_id}", False
 
-    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None):
+    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None, **kwargs):
         order.append(video_id)
         return "finished"
 
@@ -153,10 +153,10 @@ def test_worker_downloads_all_in_order(monkeypatch):
 def test_worker_continues_after_error(monkeypatch):
     batch = make_batch()
 
-    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None):
+    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None, **kwargs):
         return f"dl-{video_id}", False
 
-    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None):
+    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None, **kwargs):
         if video_id == "aaaaaaaaa01":
             return "error"
         return "finished"
@@ -177,10 +177,10 @@ def test_worker_cancel_skips_remaining(monkeypatch):
     batch = make_batch()
     calls = []
 
-    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None):
+    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None, **kwargs):
         return f"dl-{video_id}", False
 
-    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None):
+    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None, **kwargs):
         calls.append(video_id)
         batch["state"] = "cancelled"  # cancelled mid-download
         return "cancelled"
@@ -201,10 +201,10 @@ def test_worker_waits_while_paused(monkeypatch):
     batch["state"] = "paused"
     ran = []
 
-    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None):
+    def fake_begin(video_id, format_id, safe_filename, output_dir=None, batch_id=None, **kwargs):
         return f"dl-{video_id}", False
 
-    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None):
+    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None, **kwargs):
         ran.append(video_id)
         return "finished"
 

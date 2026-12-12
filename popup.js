@@ -1937,6 +1937,8 @@ document.addEventListener('DOMContentLoaded', () => {
     closeDownloadBtn.addEventListener('click', () => {
       linkModeUrl = null;
       linkModeUseCookies = true;
+      plLinkUrl = null;
+      plLinkCookies = true;
       dlTabAdvanced && (dlTabAdvanced.style.display = '');
       const panelTitle = document.querySelector('.download-panel-title');
       if (panelTitle) panelTitle.textContent = szT('download_media');
@@ -2023,6 +2025,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const linkInput = document.getElementById('linkInput');
   const linkFetchBtn = document.getElementById('linkFetchBtn');
 
+  // A site that wants a signed-in session says so in its own words, and the
+  // fix is that site's permission, not YouTube's button. The YouTube wording
+  // stays for the YouTube paths, where it is accurate.
+  function translateLinkError(code, host) {
+    const key = String(code || '');
+    if (key === 'SIGN_IN_REQUIRED' || key === 'SESSION_EXPIRED') {
+      return szT('err_sign_in_site').replace('{site}', host || szT('this_site'));
+    }
+    return translateEngineError(key);
+  }
+
   async function fetchAndRenderLinkFormats(url, useCookies = true) {
     linkModeUrl = url;
     linkModeUseCookies = useCookies !== false;
@@ -2051,9 +2064,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await apiFetch(`/link/formats?url=${encodeURIComponent(url)}&cookies=${useCookies === false ? 0 : 1}`);
       if (!res.ok) {
         let detail = szT('err_link_unsupported');
+        let linkHost = '';
+        try { linkHost = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { }
         try {
           const err = await res.json();
-          if (err && err.detail) detail = translateEngineError(err.detail) || detail;
+          if (err && err.detail) detail = translateLinkError(err.detail, linkHost) || detail;
         } catch (e) { }
         if (detail === 'ADULT_BLOCKED') detail = szT('err_link_adult');
         if (res.status === 404 && /^Not Found/i.test(detail)) {
@@ -2075,6 +2090,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const data = await res.json();
       downloadLoading && (downloadLoading.style.display = 'none');
+
+      if (data && data.type === 'playlist') {
+        showLinkPlaylistPicker(url, data, useCookies !== false);
+        return;
+      }
 
       const linkTitle = data.title || 'Media';
       const videoBasic = data.video_formats_all || data.video_formats_basic || [];
@@ -2149,6 +2169,8 @@ document.addEventListener('DOMContentLoaded', () => {
   async function fetchAndRenderFormats() {
     linkModeUrl = null;
     linkModeUseCookies = true;
+    plLinkUrl = null;
+    plLinkCookies = true;
     dlTabAdvanced && (dlTabAdvanced.style.display = '');
     const plDlBtn = document.getElementById('playlistDownloadBtn');
     plDlBtn && (plDlBtn.style.display = '');
@@ -2881,6 +2903,11 @@ ${isComplete && d.path ? `
 
   let plKind = 'audio';
   let plInfo = null;
+  // A pasted playlist link reuses the same picker and progress as a playlist
+  // page, but it starts through /link/playlist/start with its own URL and the
+  // cookie decision made at the Fetch click.
+  let plLinkUrl = null;
+  let plLinkCookies = true;
 
   function setupPlaylistPageUI() {
     showPlaylistPicker(true);
@@ -2968,6 +2995,59 @@ ${isComplete && d.path ? `
     }
   }
 
+  function showLinkPlaylistPicker(url, data, useCookies) {
+    plLinkUrl = url;
+    plLinkCookies = useCookies !== false;
+    const audioFormats = data.audio_formats || [];
+    const videoFormats = data.video_formats || [];
+    plInfo = {
+      title: data.title || szT('playlist'),
+      count: data.count || (data.entries || []).length,
+      audio_formats: audioFormats,
+      video_formats: videoFormats,
+    };
+    for (const id of ['dlBasicSubtabs', 'dlBasicVideoFormats', 'dlBasicAudioFormats']) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    }
+    const tabsRow = document.querySelector('.download-tabs');
+    if (tabsRow) tabsRow.style.display = 'none';
+    const compact = document.getElementById('playlistDownloadBtn');
+    if (compact) compact.style.display = 'none';
+    const hero = document.getElementById('playlistHero');
+    if (hero) hero.style.display = 'block';
+    const back = document.getElementById('plBackBtn');
+    if (back) back.style.display = 'none';
+    const titleEl = document.getElementById('playlistHeroTitle');
+    if (titleEl) titleEl.textContent = plInfo.title;
+    const countEl = document.getElementById('playlistHeroCount');
+    if (countEl) countEl.textContent = `${plInfo.count} ${szT('videos_count')}`;
+
+    // Partial selection: from/to, defaulting to the whole playlist.
+    let rangeRow = document.getElementById('plLinkRange');
+    if (!rangeRow) {
+      rangeRow = document.createElement('div');
+      rangeRow.id = 'plLinkRange';
+      rangeRow.style.cssText = 'display:flex; gap:4px; align-items:center; margin:6px 0 2px;';
+      rangeRow.innerHTML = '<span style="font-size:9px;color:var(--text-muted);">' + szT('pl_range_label') + '</span>'
+        + '<input id="plLinkFrom" type="number" min="1" style="width:48px;font-size:10px;padding:2px 4px;">'
+        + '<span style="font-size:9px;color:var(--text-muted);">-</span>'
+        + '<input id="plLinkTo" type="number" min="1" style="width:48px;font-size:10px;padding:2px 4px;">';
+      const list = document.getElementById('plQualityList');
+      if (hero && list) hero.insertBefore(rangeRow, list);
+    }
+    rangeRow.style.display = 'flex';
+    const fromEl = document.getElementById('plLinkFrom');
+    const toEl = document.getElementById('plLinkTo');
+    if (fromEl) fromEl.value = 1;
+    if (toEl) toEl.value = plInfo.count || 1;
+
+    setPlKind(videoFormats.length ? 'video' : 'audio');
+    if (!videoFormats.length && !audioFormats.length) {
+      showToast(szT('no_formats'), 'error', 4000);
+    }
+  }
+
   function setPlKind(kind) {
     plKind = kind;
     document.getElementById('plKindAudio')?.classList.toggle('active', kind === 'audio');
@@ -3040,7 +3120,7 @@ ${isComplete && d.path ? `
   }
 
   async function startPlaylistBatch(entry) {
-    if (!currentPlaylistId || !plInfo || !entry) {
+    if ((!currentPlaylistId && !plLinkUrl) || !plInfo || !entry) {
       showToast(szT('pick_quality'), 'error', 3000);
       return;
     }
@@ -3048,30 +3128,51 @@ ${isComplete && d.path ? `
       ? String(entry.format_id)
       : (entry.has_audio ? String(entry.format_id) : `${entry.format_id}+bestaudio`);
     const per = plEstimateFor(entry);
-    const total = per * (plInfo.count || 0);
+
+    // A pasted playlist can be taken whole or as a range of its entries.
+    let from = 1;
+    let to = plInfo.count || 0;
+    if (plLinkUrl) {
+      const fromEl = document.getElementById('plLinkFrom');
+      const toEl = document.getElementById('plLinkTo');
+      from = parseInt(fromEl && fromEl.value, 10) || 1;
+      to = parseInt(toEl && toEl.value, 10) || to;
+      if (from < 1) from = 1;
+      if (to > (plInfo.count || to)) to = plInfo.count || to;
+      if (to < from) to = from;
+    }
+    const wanted = Math.max(1, to - from + 1);
+    const total = per * wanted;
     const sizeLine = per > 0 ? `\n≈ ${formatBytes(per)}${szT('per_video')} · ≈ ${formatBytes(total)} ${szT('total_word')}` : '';
 
     const ok = await showConfirmDialog(
-      szT('pl_download_q').replace('{title}', plInfo.title).replace('{count}', plInfo.count).replace('{quality}', entry.quality_label || formatId).replace('{sizeline}', sizeLine),
-      szT('download_n').replace('{n}', plInfo.count), szT('cancel')
+      szT('pl_download_q').replace('{title}', plInfo.title).replace('{count}', wanted).replace('{quality}', entry.quality_label || formatId).replace('{sizeline}', sizeLine),
+      szT('download_n').replace('{n}', wanted), szT('cancel')
     );
     if (!ok) return;
 
     // A batch is the longest run of YouTube requests SaveZone makes, so the
     // session is refreshed right before it starts rather than when the popup
     // happened to open.
-    try {
-      const prefs = await new Promise((resolve) => chrome.storage.local.get(['sessionSyncEnabled'], resolve));
-      if (prefs && prefs.sessionSyncEnabled && await sessionNeedsRefresh()) {
-        await syncBrowserSession('youtube.com', { quiet: true });
-      }
-    } catch (e) { debugLog(e); }
+    if (!plLinkUrl) {
+      try {
+        const prefs = await new Promise((resolve) => chrome.storage.local.get(['sessionSyncEnabled'], resolve));
+        if (prefs && prefs.sessionSyncEnabled && await sessionNeedsRefresh()) {
+          await syncBrowserSession('youtube.com', { quiet: true });
+        }
+      } catch (e) { debugLog(e); }
+    }
+
+    const startBody = plLinkUrl
+      ? { url: plLinkUrl, kind: plKind, format_id: formatId, start: from, end: to, cookies: plLinkCookies ? 1 : 0 }
+      : { playlist_id: currentPlaylistId, kind: plKind, format_id: formatId };
+    const startUrl = plLinkUrl ? '/link/playlist/start' : '/playlist/start';
 
     try {
-      const res = await apiFetch('/playlist/start', {
+      const res = await apiFetch(startUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playlist_id: currentPlaylistId, kind: plKind, format_id: formatId })
+        body: JSON.stringify(startBody)
       });
       const data = await res.json();
       if (res.ok && data.batch_id) {

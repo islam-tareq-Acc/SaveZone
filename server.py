@@ -54,6 +54,16 @@ class PlaylistStartRequest(BaseModel):
     end: int | None = None
 
 
+class LinkPlaylistStartRequest(BaseModel):
+    """A pasted playlist link, downloaded as a batch like a playlist page."""
+    url: str
+    kind: str = "video"
+    format_id: str | None = None
+    start: int | None = None  # 1-based inclusive
+    end: int | None = None
+    cookies: int = 1
+
+
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 API_AUTH_TOKEN = "savezone-local-2026"
 
@@ -795,6 +805,42 @@ def extract_link_info(url: str, use_session_cookies: bool = True) -> dict:
         if attempt == 1:
             time.sleep(1)
     raise last_exc  # type: ignore[misc]
+
+
+def extract_link_playlist_entries(
+    url: str, use_session_cookies: bool = True
+) -> tuple[str, list[dict]]:
+    """Resolve a pasted playlist link into (title, entries), flat and fast.
+
+    Flat means yt-dlp reports each entry's title and URL without resolving a
+    format for every one of them, which is the difference between a second and
+    a minute on a long playlist.
+    """
+    opts = {
+        **get_ydl_common_opts(use_session_cookies=use_session_cookies),
+        "noplaylist": False,
+        "extract_flat": "in_playlist",
+        "skip_download": True,
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+        info = ydl.extract_info(url, download=False)
+    if not info:
+        return ("Playlist", [])
+    title = str(info.get("title") or "Playlist")
+    entries: list[dict] = []
+    for entry in info.get("entries") or []:
+        if not entry:
+            continue
+        entry_url = entry.get("url") or entry.get("webpage_url")
+        if not entry_url or not str(entry_url).startswith("http"):
+            continue
+        entries.append({
+            "url": str(entry_url),
+            "video_id": str(entry.get("id") or ""),
+            "title": str(entry.get("title") or "Media"),
+            "duration": entry.get("duration"),
+        })
+    return (title, entries)
 
 
 def record_download_output(dl_id: str, filename: str | None) -> None:
@@ -2168,10 +2214,42 @@ def get_link_formats(
     if info is None:
         raise HTTPException(status_code=400, detail="Could not read this link")
     if info.get("_type") == "playlist":
-        raise HTTPException(
-            status_code=400,
-            detail="This link is a playlist, which the link downloader does not support yet",
-        )
+        # A pasted playlist link is a batch, the same as a playlist page: the
+        # popup lists it and offers the same quality picker and progress.
+        try:
+            pl_title, pl_entries = extract_link_playlist_entries(
+                url, use_session_cookies=bool(cookies)
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=public_download_error(exc))
+        if not pl_entries:
+            raise HTTPException(status_code=400, detail="Playlist is empty or private")
+        first_formats: dict = {}
+        try:
+            first_info = extract_link_info(
+                pl_entries[0]["url"], use_session_cookies=bool(cookies)
+            )
+            if is_adult_result(first_info):
+                raise HTTPException(status_code=403, detail=ADULT_BLOCKED)
+            first_formats = collect_and_dedupe_formats(first_info)
+        except HTTPException:
+            raise
+        except Exception:
+            first_formats = {}
+        return {
+            "type": "playlist",
+            "title": pl_title or info.get("title") or "Playlist",
+            "count": len(pl_entries),
+            "extractor": info.get("extractor_key") or info.get("extractor"),
+            "entries": [
+                {"title": e["title"], "url": e["url"], "duration": e["duration"]}
+                for e in pl_entries[:MAX_PLAYLIST_SIZE]
+            ],
+            "audio_formats": first_formats.get("audio_formats", []),
+            "video_formats": first_formats.get("video_formats", []),
+            "audio_formats_all": first_formats.get("audio_formats_all", []),
+            "video_formats_all": first_formats.get("video_formats_all", []),
+        }
 
     result = collect_and_dedupe_formats(info)
     result["title"] = info.get("title") or "Media"
@@ -2380,14 +2458,16 @@ def playlist_batch_worker(batch_id: str) -> None:
         )
         dl_id, _renamed = begin_download_entry(
             entry["video_id"], fmt, safe_filename, output_dir=batch_dir,
-            batch_id=batch_id,
+            batch_id=batch_id, source_url=entry.get("source_url"),
         )
         with _batches_lock:
             entry["status"] = "downloading"
             entry["dl_id"] = dl_id
 
         final_state = run_single_download(
-            dl_id, entry["video_id"], fmt, safe_filename, output_dir=batch_dir
+            dl_id, entry["video_id"], fmt, safe_filename, output_dir=batch_dir,
+            source_url=entry.get("source_url"),
+            use_session_cookies=batch.get("use_session_cookies", True),
         )
 
         with _downloads_lock:
@@ -2512,6 +2592,96 @@ async def playlist_start(
     return {"batch_id": batch_id, "total": len(entries), "title": title,
             "is_mix": is_mix, "capped": mix_capped,
             "cap": MIX_MAX_ITEMS if mix_capped else None}
+
+
+@app.post("/link/playlist/start")
+def start_link_playlist(
+    body: LinkPlaylistStartRequest,
+    x_savezone_auth: str | None = Header(default=None),
+):
+    """Download a pasted playlist link as a batch, entry by entry.
+
+    Same batch machinery as a playlist page: its own folder, sequential
+    downloads, per-entry state. The cookie decision the popup made at the
+    Fetch click travels with the batch, so a refused site stays cookie-free.
+    """
+    require_auth(x_savezone_auth)
+    if body.kind not in ("audio", "video"):
+        raise HTTPException(status_code=400, detail="kind must be audio or video")
+    url = sanitize_link_url(body.url)
+    ensure_link_allowed(url)
+    url = resolve_link_url(url)
+    ensure_link_allowed(url)
+
+    key = link_key_for_url(url)
+    playlist_key = f"link:{key}"
+    with _batches_lock:
+        for existing in PLAYLIST_BATCHES.values():
+            if existing.get("playlist_id") == playlist_key and existing[
+                "state"
+            ] not in BATCH_TERMINAL_STATES:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A batch for this playlist is already running",
+                )
+
+    try:
+        title, entries = extract_link_playlist_entries(
+            url, use_session_cookies=bool(body.cookies)
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=public_download_error(exc))
+
+    if body.start or body.end:
+        start = max(1, body.start or 1)
+        end = body.end or len(entries)
+        entries = entries[start - 1:end]
+
+    if not entries:
+        raise HTTPException(status_code=400, detail="Playlist is empty or private")
+    if len(entries) > MAX_PLAYLIST_SIZE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Playlist has {len(entries)} videos (max {MAX_PLAYLIST_SIZE})",
+        )
+
+    batch_dir = SAVE_PATH / sanitize_dir_name(title)
+    try:
+        batch_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Cannot create folder: {exc}")
+
+    batch_id = str(uuid.uuid4())
+    batch = {
+        "id": batch_id,
+        "playlist_id": playlist_key,
+        "title": title,
+        "kind": body.kind,
+        "format_id": body.format_id,
+        "state": "running",
+        "dir": str(batch_dir),
+        "source_url": url,
+        "use_session_cookies": bool(body.cookies),
+        "entries": [
+            {"video_id": e["video_id"] or e["url"], "title": e["title"],
+             "source_url": e["url"], "status": "pending",
+             "dl_id": None, "error": None}
+            for e in entries
+        ],
+        "stats": {"done": 0, "failed": 0, "total": len(entries)},
+        "created_at": time.time(),
+        "completed_at": None,
+    }
+    with _batches_lock:
+        PLAYLIST_BATCHES[batch_id] = batch
+
+    threading.Thread(
+        target=playlist_batch_worker, args=(batch_id,), daemon=True
+    ).start()
+    return {"batch_id": batch_id, "total": len(entries), "title": title,
+            "is_mix": False, "capped": False, "cap": None}
 
 
 @app.get("/playlist/batches")

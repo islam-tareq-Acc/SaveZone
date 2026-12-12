@@ -55,7 +55,7 @@ const popupSrc = fs.readFileSync(path.join(root, 'popup.js'), 'utf8');
 ok(!/showToast\([^)]*data\.detail/.test(popupSrc), 'no toast prints a raw detail');
 ok(!/new Error\(data\.detail/.test(popupSrc), 'no thrown error carries a raw detail');
 ok(/translateEngineError\(parsed && parsed\.detail\)/.test(popupSrc), 'the formats table maps the detail');
-ok(/translateEngineError\(err\.detail\)/.test(popupSrc), 'the link panel maps the detail');
+ok(/translate(?:Engine|Link)Error\(err\.detail/.test(popupSrc), 'the link panel maps the detail');
 ok(/translateEngineError\(data\.detail\)/.test(popupSrc), 'the playlist and session paths map the detail');
 ok(/cleanEngineSentence\(detail\)/.test(src), 'the caption bar uses a cleaned sentence');
 console.log(`raw detail audit: ${pass} checks passed`);

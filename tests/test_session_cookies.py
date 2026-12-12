@@ -266,3 +266,133 @@ def test_clearing_the_session_reports_no_sites(env, client):
     assert body["session"] is False
     assert body["session_site"] == ""
     assert body["session_sites"] == []
+
+
+# ── a pasted playlist link is a batch, and keeps the cookie decision ─────
+
+
+def _fake_playlist(monkeypatch, entries, title="A playlist"):
+    calls = {}
+
+    def fake_entries(url, use_session_cookies=True):
+        calls["url"] = url
+        calls["use_session_cookies"] = use_session_cookies
+        return (title, entries)
+
+    monkeypatch.setattr(server, "extract_link_playlist_entries", fake_entries)
+    monkeypatch.setattr(server, "ensure_link_allowed", lambda url: None)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+    return calls
+
+
+def test_a_pasted_playlist_link_lists_its_entries(env, client, monkeypatch):
+    entries = [
+        {"url": "https://example.com/1.mp4", "video_id": "1", "title": "One", "duration": 5},
+        {"url": "https://example.com/2.mp4", "video_id": "2", "title": "Two", "duration": 6},
+    ]
+    _fake_playlist(monkeypatch, entries)
+
+    def fake_extract(url, use_session_cookies=True):
+        if url.endswith("/list"):
+            return {"_type": "playlist", "title": "A playlist",
+                    "entries": [{"url": "https://example.com/1.mp4"}]}
+        return {"title": "One", "formats": [{
+            "format_id": "mp4", "ext": "mp4", "url": "https://example.com/1.mp4",
+            "vcodec": "h264", "acodec": "aac", "protocol": "https",
+            "width": 640, "height": 360, "tbr": 500,
+        }]}
+
+    monkeypatch.setattr(server, "extract_link_info", fake_extract)
+    monkeypatch.setattr(server, "is_adult_result", lambda info: False)
+
+    res = client.get("/link/formats?url=https://example.com/list&cookies=0", headers=AUTH)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["type"] == "playlist", "a playlist link is reported as a playlist, not refused"
+    assert body["count"] == 2
+    assert [e["url"] for e in body["entries"]] == ["https://example.com/1.mp4", "https://example.com/2.mp4"]
+    assert body["video_formats"], "the first entry's formats are offered for the quality picker"
+
+
+def test_a_pasted_playlist_batch_keeps_the_cookie_decision(env, client, monkeypatch):
+    entries = [
+        {"url": "https://example.com/1.mp4", "video_id": "1", "title": "One", "duration": 5},
+        {"url": "https://example.com/2.mp4", "video_id": "2", "title": "Two", "duration": 6},
+    ]
+    calls = _fake_playlist(monkeypatch, entries)
+    seen = []
+
+    def fake_run(dl_id, video_id, format_id, safe_filename, output_dir=None,
+                 source_url=None, use_session_cookies=True):
+        seen.append((source_url, use_session_cookies))
+        return "finished"
+
+    monkeypatch.setattr(server, "run_single_download", fake_run)
+
+    res = client.post("/link/playlist/start",
+                      json={"url": "https://example.com/list-cookies", "kind": "video",
+                            "format_id": "best", "cookies": 0}, headers=AUTH)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 2
+    assert calls["use_session_cookies"] is False, "the batch resolves entries without cookies too"
+
+    for _ in range(100):
+        if len(seen) >= 2:
+            break
+        import time as _time
+        _time.sleep(0.02)
+    assert len(seen) == 2, "both entries were attempted"
+    assert all(url and url.startswith("https://example.com/") for url, _ in seen)
+    assert all(use is False for _, use in seen), "no entry falls back to the saved session"
+
+
+def test_a_pasted_playlist_takes_a_range(env, client, monkeypatch):
+    entries = [{"url": f"https://example.com/{i}.mp4", "video_id": str(i),
+                "title": f"Item {i}", "duration": 5} for i in range(1, 6)]
+    _fake_playlist(monkeypatch, entries)
+    monkeypatch.setattr(server, "run_single_download",
+                        lambda *a, **k: "finished")
+
+    res = client.post("/link/playlist/start",
+                      json={"url": "https://example.com/list-range", "kind": "audio",
+                            "start": 2, "end": 3}, headers=AUTH)
+    assert res.status_code == 200
+    assert res.json()["total"] == 2
+    with server._batches_lock:
+        batch = server.PLAYLIST_BATCHES[res.json()["batch_id"]]
+    assert [e["source_url"] for e in batch["entries"]] == [
+        "https://example.com/2.mp4", "https://example.com/3.mp4"
+    ]
+
+
+def test_one_failing_entry_does_not_stop_the_batch(env, client, monkeypatch):
+    entries = [{"url": f"https://example.com/{i}.mp4", "video_id": str(i),
+                "title": f"Item {i}", "duration": 5} for i in range(1, 4)]
+    _fake_playlist(monkeypatch, entries)
+
+    def flaky(dl_id, video_id, format_id, safe_filename, output_dir=None,
+              source_url=None, use_session_cookies=True):
+        if video_id == "2":
+            with server._downloads_lock:
+                server.ACTIVE_DOWNLOADS.setdefault(dl_id, {})["error"] = "gone"
+            return "error"
+        return "finished"
+
+    monkeypatch.setattr(server, "run_single_download", flaky)
+
+    res = client.post("/link/playlist/start",
+                      json={"url": "https://example.com/list-failure", "kind": "video"}, headers=AUTH)
+    batch_id = res.json()["batch_id"]
+    for _ in range(200):
+        with server._batches_lock:
+            batch = server.PLAYLIST_BATCHES.get(batch_id)
+            if batch and batch["state"] == "finished":
+                break
+        import time as _time
+        _time.sleep(0.02)
+
+    statuses = [e["status"] for e in batch["entries"]]
+    assert statuses == ["done", "error", "done"], f"one failure must not stop the rest: {statuses}"
+    assert batch["entries"][1]["error"] == "gone", "the failure is reported on its own entry"
+    assert batch["stats"] == {"done": 2, "failed": 1, "total": 3}

@@ -94,4 +94,13 @@ ok(/signinBtn\.style\.display = isYouTubeSite \? '' : 'none'/.test(popup),
    'a session for another site does not offer the YouTube sign-in button');
 ok(/hasYouTube = sites\.some/.test(popup), 'the panel checks the sites the file holds before offering it');
 
+// 10. A site that wants a session says so in its own name, not YouTube's.
+ok(/function translateLinkError\(code, host\)/.test(popup), 'the link path has its own error mapping');
+ok(/key === 'SIGN_IN_REQUIRED' \|\| key === 'SESSION_EXPIRED'/.test(popup),
+   'a session-required answer is recognised');
+ok(/translateLinkError\(err\.detail, linkHost\)/.test(popup), 'the link fetch uses it with the pasted host');
+const siteSignIn = (i18n.match(/err_sign_in_site: '([^']*)'/) || [])[1] || '';
+ok(/\{site\}/.test(siteSignIn) && !/YouTube/.test(siteSignIn),
+   'the sentence names the site and never says YouTube');
+
 console.log(`cookie permission and refresh: ${pass} checks passed`);
