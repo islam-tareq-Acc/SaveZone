@@ -9,6 +9,18 @@ def settings_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "savezone"
 
 
+def state_dir() -> Path:
+    """Machine-local state, as opposed to settings.
+
+    The session cookie file belongs here: it is data that changes constantly,
+    and on Windows it must not travel with a roaming profile.
+    """
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        return Path(base) / "SaveZone"
+    return Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "savezone"
+
+
 def downloads_dir() -> Path:
     if os.name == "nt":
         # Windows stores redirected/OneDrive Downloads here under its Known Folder ID.

@@ -132,6 +132,23 @@ Full policy: [PRIVACY.md](PRIVACY.md).
   - Install `uv` yourself, or
   - Bootstrap it:
     - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
+## Signed-in downloads (the session cookie file)
+
+YouTube refuses some downloads on a connection it does not recognise ("Sign in to confirm you're not a bot"). SaveZone's answer is your own browser session, without exporting anything by hand:
+
+1. Open the popup, go to Settings, and press **Use my browser session**. The extension asks Chrome for this browser's cookies for the site, and the engine writes them to a cookie file.
+2. The popup tells you how many cookies it saved, and whether they look like a signed-in session.
+3. Press **Stop** next to it (or delete the file) to clear them. SaveZone keeps them until you do.
+
+Where the file lives:
+
+- Windows: `%LOCALAPPDATA%\SaveZone\session_cookies.txt`
+- Linux: `~/.local/state/savezone/session_cookies.txt`
+
+It is plaintext and created with `0600` permissions, and it is read only by yt-dlp, which sends those cookies to the site they belong to. That is what makes the download work, and it is why the file deserves the same care as being signed in. `PRIVACY.md` spells this out in full.
+
+Pasted links to other sites use the same feature. The first time you fetch a link from a site other than YouTube, Chrome asks whether SaveZone may read cookies on that one site. Say no and the download still runs, just without cookies; say yes and private or logged-in media on that site works too. SaveZone never asks for access to all sites.
+
 - Downloads fail with `HTTP 403` / stop mid-way, or quality drops to 360p: YouTube periodically tightens streaming access (an ongoing cat-and-mouse since 2024). The engine keeps `yt-dlp` current on its own: it checks PyPI at startup and every 24 hours, installs a newer release, checks that it imports and reports the right version, and puts the previous copy back if it does not. When an update lands, the popup says a restart finishes it, and the restart clears that message. If you would rather do it by hand, or you are offline, pin the version yourself and restart the engine:
 
   Mac/Linux:

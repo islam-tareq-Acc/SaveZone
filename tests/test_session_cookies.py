@@ -24,6 +24,7 @@ COOKIES = [
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(server, "SETTINGS_FILE", tmp_path / "cfg" / "settings.json")
     monkeypatch.setattr(server, "SAVE_PATH", tmp_path / "dl")
     return tmp_path
@@ -119,3 +120,56 @@ def test_empty_or_useless_cookies_are_refused(env, client):
 
 def test_the_endpoint_requires_auth(env, client):
     assert client.post("/settings/session-cookies", json={"cookies": COOKIES}).status_code == 401
+
+
+# ── where the file lives, and when it is refreshed ───────────────────────
+
+
+def test_the_cookie_file_lives_in_the_state_folder_not_settings(env):
+    """The reviewer's follow-up: it belongs under LOCALAPPDATA, not the
+    roaming settings folder."""
+    path = server.session_cookies_path()
+    assert path.name == "session_cookies.txt"
+    assert server.STATE_DIR in path.parents, "the file is under the state folder"
+    assert server.SETTINGS_DIR not in path.parents, "and not under settings"
+
+
+def test_an_old_cookie_file_is_moved_out_of_settings(env):
+    old = server.SETTINGS_DIR / server.SESSION_COOKIES_FILE_NAME
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tkept\n", encoding="utf-8")
+
+    server.migrate_session_cookies()
+
+    assert not old.exists(), "the old file is gone from settings"
+    new = server.session_cookies_path()
+    assert new.is_file() and "kept" in new.read_text(encoding="utf-8")
+
+
+def test_a_fresh_file_is_never_overwritten_by_a_stale_one(env):
+    new = server.session_cookies_path()
+    new.parent.mkdir(parents=True, exist_ok=True)
+    new.write_text("# new\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tnew\n", encoding="utf-8")
+    old = server.SETTINGS_DIR / server.SESSION_COOKIES_FILE_NAME
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("# old\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\told\n", encoding="utf-8")
+
+    server.migrate_session_cookies()
+
+    assert "new" in new.read_text(encoding="utf-8"), "the current file wins"
+    assert old.exists(), "the old file is left where it was"
+
+
+def test_the_engine_says_when_the_session_is_old_enough_to_refresh(env, monkeypatch):
+    client = TestClient(server.app)
+    client.post("/settings/session-cookies", json={"site": "youtube.com", "cookies": COOKIES}, headers=AUTH)
+    fresh = client.get("/settings/session-cookies", headers=AUTH).json()
+    assert fresh["session"] is True and fresh["session_stale"] is False
+
+    # Pretend the file was written long ago.
+    import time as _time
+
+    later = _time.time() + server.SESSION_COOKIES_MAX_AGE_S + 5
+    monkeypatch.setattr(server.time, "time", lambda: later)
+    stale = client.get("/settings/session-cookies", headers=AUTH).json()
+    assert stale["session_stale"] is True, "the popup only refreshes after this limit"

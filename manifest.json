@@ -21,6 +21,10 @@
     "http://127.0.0.1:18743/*",
     "http://localhost:18743/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_icon": {

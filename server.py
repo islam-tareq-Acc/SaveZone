@@ -34,7 +34,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from platform_paths import downloads_dir, settings_dir
+from platform_paths import downloads_dir, settings_dir, state_dir
 
 
 class SavePathRequest(BaseModel):
@@ -108,6 +108,7 @@ def _prune_expired(cache: dict, now: float, ttl_seconds: float, stamp_key: str, 
 
 # Persist the chosen save folder so it survives engine restarts.
 SETTINGS_DIR = settings_dir()
+STATE_DIR = state_dir()
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
 
 
@@ -181,6 +182,9 @@ if _persisted_path is not None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A cookie file written by an older build lives in the settings folder;
+    # move it once so an existing session is not lost.
+    migrate_session_cookies()
     # A restart on the version that was just installed finishes the update; the
     # popup stops saying "restart to finish the update" from here.
     engine_updates.clear_pending_restart_on_start()
@@ -842,7 +846,25 @@ class SessionCookiesRequest(BaseModel):
 
 
 def session_cookies_path() -> Path:
-    return SETTINGS_DIR / SESSION_COOKIES_FILE_NAME
+    """The cookie file lives in the machine-local state folder, not settings."""
+    return STATE_DIR / SESSION_COOKIES_FILE_NAME
+
+
+def migrate_session_cookies() -> None:
+    """Move a cookie file written by an older build out of the settings folder."""
+    old = SETTINGS_DIR / SESSION_COOKIES_FILE_NAME
+    new = session_cookies_path()
+    if new.exists() or not old.is_file():
+        return
+    try:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(old, new)
+        try:
+            os.chmod(new, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
 
 
 def session_cookies_present() -> bool:

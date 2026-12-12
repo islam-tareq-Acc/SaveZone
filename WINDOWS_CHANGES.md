@@ -1,5 +1,13 @@
 > Numbering: the version stays 1.1.0, in this build and in the upstream branch. Changes do not bump it.
 
+# The session cookie file, honestly documented and properly scoped 1.1.0, 12 December 2026
+
+- PRIVACY.md now documents the cookie permission and the session cookie file: where it lives, that it is plaintext with 0600 permissions, that it is kept until Stop or Clear, and that yt-dlp sends those cookies to YouTube and to any site represented in the file. The document date moves from 8 December to 12 December.
+- The scope mismatch is fixed by asking, not by widening. Reading a site's cookies needs host permission for that site, and the manifest only had YouTube, so the "cookies for any site" feature was silently doing nothing elsewhere. Now the manifest declares optional host permissions and the extension asks Chrome for the one host you pasted, at the moment you press Fetch. Refuse and the download still runs without cookies. Nothing asks for all_urls, and nothing is granted up front.
+- The cookie file moved out of the roaming settings folder: `%LOCALAPPDATA%\SaveZone\session_cookies.txt` on Windows, `~/.local/state/savezone/session_cookies.txt` on Linux. An existing file is moved once at startup so a signed-in session is not lost.
+- The cookies are refreshed only when the engine reports them older than SESSION_COOKIES_MAX_AGE_S, instead of on every popup open and every batch.
+- Both READMEs have a section on the feature: what it does, where the file is, and how to clear it.
+
 # The review's five items 1.1.0, 12 December 2026
 
 - verify() compared the release string PyPI reports with the one the module reports. PyPI says 2026.12.6, the module says 2026.12.06, so every release with a single-digit month or day was installed and rolled straight back. It now compares the parsed numbers, and a test covers exactly that pair.

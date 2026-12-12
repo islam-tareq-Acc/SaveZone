@@ -1355,6 +1355,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
   })();
 
+  // Reading cookies for a site needs host permission for that site. YouTube
+  // is already granted in the manifest; anything else is asked for at the
+  // moment the download is clicked, for that one host, and only then.
+  async function ensureSitePermission(host) {
+    const clean = String(host || '').replace(/^www\./, '').toLowerCase();
+    if (!clean) return false;
+    if (/(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(clean)) return true;
+    if (!chrome.permissions || !chrome.permissions.request) return false;
+    const origin = `https://${clean}/*`;
+    try {
+      if (await chrome.permissions.contains({ origins: [origin] })) return true;
+      return await chrome.permissions.request({ origins: [origin] });
+    } catch (e) {
+      debugLog('[SaveZone] permission request failed:', e);
+      return false;
+    }
+  }
+
+  // The cookies only need refreshing once they are older than the engine's own
+  // limit, so opening the popup ten times does not mean ten cookie reads.
+  async function sessionNeedsRefresh() {
+    try {
+      const res = await apiFetch('/settings/session-cookies', { timeoutMs: 4000 });
+      const data = await res.json();
+      return !data.session || data.session_stale === true;
+    } catch (e) {
+      return true;
+    }
+  }
+
   // ---- Use my browser session (cookies without any manual export) ----
   // chrome.cookies answers this extension directly, so nothing reads the
   // browser's encrypted database and no file has to be exported.
@@ -1455,8 +1485,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // A stale cookie is the difference between a working download and a bot
   // check, so refresh quietly on every popup open once he has turned it on.
-  chrome.storage.local.get(['sessionSyncEnabled'], (prefs) => {
-    if (prefs && prefs.sessionSyncEnabled) syncBrowserSession('youtube.com', { quiet: true });
+  chrome.storage.local.get(['sessionSyncEnabled'], async (prefs) => {
+    if (!prefs || !prefs.sessionSyncEnabled) return;
+    if (await sessionNeedsRefresh()) syncBrowserSession('youtube.com', { quiet: true });
   });
 
   // Reference resolution
@@ -2033,7 +2064,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function startLinkFetch() {
+  async function startLinkFetch() {
     const url = (linkInput?.value || '').trim();
     if (!url) {
       showToast(szT('err_paste_first'), 'error', 2500);
@@ -2046,6 +2077,23 @@ document.addEventListener('DOMContentLoaded', () => {
     if (settingsPanel) settingsPanel.style.display = 'none';
     if (statsPanel) statsPanel.style.display = 'none';
     if (downloadPanel) downloadPanel.style.display = 'block';
+
+    // Reading this site's cookies needs host permission for this site. The
+    // click is the user gesture Chrome wants, so ask here, once, for this host
+    // only. A refusal is fine: the fetch still runs, just without cookies.
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '');
+      const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host);
+      if (!isYouTube) {
+        const allowed = await ensureSitePermission(host);
+        if (allowed) {
+          await syncBrowserSession(host, { quiet: true });
+        } else {
+          showToast(szT('cookies_need_permission').replace('{site}', host), 'error', 6000);
+        }
+      }
+    } catch (e) { debugLog(e); }
+
     fetchAndRenderLinkFormats(url);
   }
 
@@ -2355,7 +2403,15 @@ document.addEventListener('DOMContentLoaded', () => {
           try {
             const host = new URL(linkModeUrl).hostname.replace(/^www\./, '');
             const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host);
-            if (!isYouTube) await syncBrowserSession(host, { quiet: true });
+            if (!isYouTube) {
+              // The permission was asked for when the link was fetched; here we
+              // only refresh the cookies if it was granted.
+              const origin = `https://${host}/*`;
+              const granted = chrome.permissions && chrome.permissions.contains
+                ? await chrome.permissions.contains({ origins: [origin] })
+                : false;
+              if (granted) await syncBrowserSession(host, { quiet: true });
+            }
           } catch (e) { debugLog(e); }
         }
 
@@ -2958,7 +3014,9 @@ ${isComplete && d.path ? `
     // happened to open.
     try {
       const prefs = await new Promise((resolve) => chrome.storage.local.get(['sessionSyncEnabled'], resolve));
-      if (prefs && prefs.sessionSyncEnabled) await syncBrowserSession('youtube.com', { quiet: true });
+      if (prefs && prefs.sessionSyncEnabled && await sessionNeedsRefresh()) {
+        await syncBrowserSession('youtube.com', { quiet: true });
+      }
     } catch (e) { debugLog(e); }
 
     try {

@@ -140,6 +140,7 @@ def test_health_identifies_engine_and_rejects_wrong_instance(tmp_path):
 
 def test_live_api_auth_settings_and_preflight(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path)
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(server, "SETTINGS_FILE", tmp_path / "settings.json")
     monkeypatch.setattr(server, "SAVE_PATH", tmp_path)
     headers = {"X-SaveZone-Auth": server.API_AUTH_TOKEN}

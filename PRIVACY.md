@@ -1,6 +1,6 @@
 # SaveZone Privacy Policy
 
-Last updated: 8 December 2026
+Last updated: 12 December 2026
 
 SaveZone is a browser extension plus a local engine that runs on your own computer. This policy describes exactly what the extension and the engine do with information. It is written to be checked against the code: every claim below is something you can verify in this repository.
 
@@ -24,6 +24,15 @@ Which log files you will find depends on how the engine was started: the Windows
 
 **Downloaded files:** audio, video and subtitle files are written to the folder you choose, which defaults to your Downloads folder. They are never uploaded anywhere by SaveZone.
 
+**The session cookie file:** if you press "Use my browser session", the extension reads this browser's cookies for the site you are downloading from (YouTube by default) and hands them to the engine, which writes them to `session_cookies.txt`:
+
+- Windows: `%LOCALAPPDATA%\SaveZone\session_cookies.txt`
+- Linux: `~/.local/state/savezone/session_cookies.txt`
+
+That file is **plaintext**, readable by anything running as your user, and it is created with permissions `0600` (owner read and write only) on Linux and macOS. It is kept until you press Stop in Settings, until you clear it, or until you delete the file; it is not deleted when the engine stops. Its contents are the cookies themselves, which means a copy of that file is as good as being signed in to that site until the cookies expire.
+
+The file is read by yt-dlp, which sends those cookies to the site they belong to: to YouTube when it resolves a video, and to any other site that has entries in that file when you download from it. That is the whole purpose of the feature (a signed-in session is what makes downloads work), and it is also the reason the file is sensitive. Nothing else reads it, and SaveZone never sends it anywhere else.
+
 ## What leaves your computer
 
 Only these requests:
@@ -44,11 +53,13 @@ There is no other outbound traffic. In particular, the extension's own scripts t
 | --- | --- |
 | `activeTab`, `scripting` | Control the YouTube page you have open, only after you press the extension button |
 | `tabs` | Identify which tab is playing audio so pause, resume and per-tab mode work correctly |
+| `cookies` | Read this browser's cookies for the site you are downloading from, and only when you press "Use my browser session" or paste a link on that site. Nothing is read in the background, and nothing is read for a site you have not asked to download from |
 | `storage` | Keep your settings and the local listening counter in the browser |
 | `offscreen` | Continue audio playback after you navigate away from the video page |
 | `nativeMessaging` | Start the local engine on your computer when the popup needs it |
 | Host access to `youtube.com`, `googlevideo.com` | Read video metadata and media streams for playback and download |
 | Host access to `127.0.0.1:18743`, `localhost:18743` | Talk to the local engine, which listens only on the loopback interface |
+| Optional host access, asked per site | When you paste a link to a site other than YouTube, the extension asks Chrome for permission to read cookies on that one site, at that moment. Declining costs you nothing except cookies on that site: the download still runs. SaveZone never asks for `all_urls`, and a permission you grant covers that one host until you remove it in Chrome's extension settings |
 
 The engine binds to `127.0.0.1` only. It is not reachable from your network or the internet, and it requires the request header the extension sends. Web pages cannot call it: the engine only answers requests whose origin is the extension itself or youtube.com.
 

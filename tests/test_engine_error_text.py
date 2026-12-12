@@ -19,6 +19,7 @@ BOT_CHECK = (
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(server, "SETTINGS_FILE", tmp_path / "cfg" / "settings.json")
     monkeypatch.setattr(server, "SAVE_PATH", tmp_path / "dl")
     return tmp_path
