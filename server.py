@@ -1685,7 +1685,7 @@ def get_link_formats(
 
 
 @app.get("/link/start")
-async def start_link_download(
+def start_link_download(
     url: str,
     format_id: str | None = None,
     filename: str | None = None,
