@@ -1,5 +1,11 @@
 > Numbering: the version stays 1.1.0, in this build and in the upstream branch. Changes do not bump it.
 
+# A refusal means no cookies, and the session says which site it is 1.1.0, 12 December 2026
+
+- The refusal is now real, not just a sentence. When you decline the permission Chrome asks for, that link is resolved and downloaded with no cookie file at all: the saved session is not used for it even when the file already holds cookies for that site, and the cookies the download itself receives are not written back. Before this the engine still loaded the saved file, so the popup's "it will download without them" was only half true. The engine's link endpoints take a cookies flag, the popup sends the decision it already made, and tests pin both the flag and the wording.
+- The session status names the site. Saving cookies for a site other than YouTube used to leave Settings saying the browser was not signed in to YouTube, which was wrong. The engine now reports which sites the cookie file really holds, and the panel lists them, so a session for one site is never presented as a sign-in somewhere else.
+- PRIVACY.md and both READMEs describe the refusal path and the per-site status exactly as they behave.
+
 # The session cookie file, honestly documented and properly scoped 1.1.0, 12 December 2026
 
 - PRIVACY.md now documents the cookie permission and the session cookie file: where it lives, that it is plaintext with 0600 permissions, that it is kept until Stop or Clear, and that yt-dlp sends those cookies to YouTube and to any site represented in the file. The document date moves from 8 December to 12 December.
