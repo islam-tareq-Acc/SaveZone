@@ -1211,7 +1211,10 @@ def fetch_subtitle_json(url: str) -> dict:
         url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     )
     with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+        raw = resp.read(8_000_000 + 1)
+    if len(raw) > 8_000_000:
+        raise ValueError("Caption file is too large")
+    return json.loads(raw.decode("utf-8", errors="replace"))
 
 
 def pick_caption_track(info: dict, langs: list[str]) -> tuple[dict | None, str, bool]:
