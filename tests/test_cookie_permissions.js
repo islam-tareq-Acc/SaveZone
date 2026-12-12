@@ -88,4 +88,10 @@ ok(/\{site\}/.test(anonymousLine) && !/YouTube/.test(anonymousLine),
 ok(/refreshSessionStatus/.test(popup), 'the panel asks the engine which sites the session holds');
 ok(/data\.session_sites/.test(popup), 'and lists the sites the file really holds');
 
+// 9. The YouTube sign-in button only appears next to a YouTube session.
+ok(/isYouTubeSite = \/\(\^\|\\\.\)youtube/.test(popup), 'the sign-in button is gated on the site being YouTube');
+ok(/signinBtn\.style\.display = isYouTubeSite \? '' : 'none'/.test(popup),
+   'a session for another site does not offer the YouTube sign-in button');
+ok(/hasYouTube = sites\.some/.test(popup), 'the panel checks the sites the file holds before offering it');
+
 console.log(`cookie permission and refresh: ${pass} checks passed`);

@@ -1411,13 +1411,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!res.ok) throw new Error(translateEngineError(data.detail) || szT('session_failed'));
       const signedIn = !!data.signed_in;
       const siteLabel = data.site || site;
+      // The sign-in button opens YouTube's sign-in page, so it only belongs
+      // next to a YouTube session.
+      const isYouTubeSite = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(String(siteLabel).toLowerCase());
       if (status) {
         status.textContent = signedIn
           ? szT('session_ok').replace('{n}', data.saved).replace('{site}', siteLabel)
           : szT('session_anonymous').replace('{n}', data.saved).replace('{site}', siteLabel);
       }
       if (!signedIn) {
-        if (signinBtn) signinBtn.style.display = '';
+        if (signinBtn) signinBtn.style.display = isYouTubeSite ? '' : 'none';
         if (!quiet) {
           showToast(
             szT('session_anonymous').replace('{n}', data.saved).replace('{site}', siteLabel),
@@ -1449,6 +1452,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const total = (data.session_sites || []).reduce((sum, entry) => sum + (entry.cookies || 0), 0);
       const label = sites.length ? sites.join(', ') : (data.session_site || '');
       if (!label) return;
+      const signinBtn = document.getElementById('sessionSigninBtn');
+      if (signinBtn) {
+        const hasYouTube = sites.some((s) => /(^|\.)youtube\.com$/.test(s));
+        signinBtn.style.display = hasYouTube ? '' : 'none';
+      }
       status.textContent = szT('session_in_use')
         .replace('{n}', total || data.session_count || 0)
         .replace('{site}', label);
