@@ -34,7 +34,8 @@ function Wait-Engine([int]$Seconds) {
     while ((Get-Date) -lt $deadline) {
         try {
             $r = Invoke-WebRequest -Uri 'http://127.0.0.1:18743/ping' -UseBasicParsing -TimeoutSec 2
-            if (($r.Content | ConvertFrom-Json).status -eq 'ok') { return $true }
+            $body = $r.Content | ConvertFrom-Json
+            if ($body.status -eq 'ok' -and $body.engine -eq 'savezone') { return $true }
         } catch { }
         Start-Sleep -Milliseconds 700
     }
