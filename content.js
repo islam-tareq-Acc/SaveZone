@@ -404,6 +404,73 @@ let preferredAudioLang = null;
     }
   }
 
+  // chrome.* throws "Extension context invalidated" once the extension is
+  // reloaded or updated while this tab stays open: the old content script
+  // keeps running against a dead context, and every storage read raised an
+  // uncaught error in the page console (restoreRTL was the one users saw).
+  // Reads go through here so a stale context is a silent no-op instead.
+  function hasExtensionContext() {
+    try {
+      return Boolean(chrome && chrome.runtime && chrome.runtime.id);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function safeStorageGet(keys, callback) {
+    if (!hasExtensionContext()) return;
+    try {
+      chrome.storage.local.get(keys, (result) => {
+        if (!hasExtensionContext() || runtimeLastError()) return;
+        try {
+          callback(result || {});
+        } catch (error) {
+          debugLog('[SaveZone] storage callback failed', error && error.name);
+        }
+      });
+    } catch (error) {
+      /* the context died between the check and the call */
+    }
+  }
+
+  // Reading the runtime's last error needs a live runtime, and a missing
+  // runtime must never be read as "this request failed": a response that
+  // arrived is still a response.
+  function runtimeLastError() {
+    try {
+      return (chrome.runtime && chrome.runtime.lastError) || null;
+    } catch (error) {
+      return { message: 'Extension context invalidated' };
+    }
+  }
+
+  // Registering a listener on a dead context throws as well, and there is no
+  // second chance to register it, so it is guarded in one place.
+  function safeAddListener(target, handler) {
+    if (!hasExtensionContext() || !target || typeof target.addListener !== 'function') return;
+    try {
+      target.addListener(handler);
+    } catch (error) {
+      debugLog('[SaveZone] listener could not be registered', error && error.name);
+    }
+  }
+
+  // The promise form of safeStorageGet. A dead context answers {} instead of
+  // never settling, so a load can still finish and report what went wrong.
+  function safeStorageGetAsync(keys) {
+    if (!hasExtensionContext()) return Promise.resolve({});
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        resolve(value || {});
+      };
+      safeStorageGet(keys, finish);
+      setTimeout(() => finish({}), 2000);
+    });
+  }
+
   function persistUserVolume(volumePercent) {
     if (!chrome.runtime?.id) return;
     const normalized = Math.max(0, Math.min(100, Math.round(Number(volumePercent) || 0)));
@@ -438,8 +505,9 @@ let preferredAudioLang = null;
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          if (chrome.runtime.lastError || !response) {
-            reject(new TypeError((chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Engine fetch failed'));
+          const lastError = runtimeLastError();
+          if (lastError || !response) {
+            reject(new TypeError((lastError && lastError.message) || 'Engine fetch failed'));
             return;
           }
           if (response.status === 0 || response.engineOffline) {
@@ -684,14 +752,10 @@ let preferredAudioLang = null;
     else if (sleepEndOfTrack) setSleepLabel('at end');
   }
 
-  if (chrome.runtime?.id) {
-    chrome.storage.local.get('captionsEnabled', (result) => {
-      if (chrome.runtime?.id) {
-        captionsOn = result.captionsEnabled === true;
-        syncCaptionButton();
-      }
-    });
-  }
+  safeStorageGet('captionsEnabled', (result) => {
+    captionsOn = result.captionsEnabled === true;
+    syncCaptionButton();
+  });
 
   function clearPendingNavigationRetry() {
     if (pendingNavigationRetry) {
@@ -886,7 +950,7 @@ let preferredAudioLang = null;
       // Remove the specific rules by rebuilding without them
       // Simplest: rebuild entire style from scratch using all currently-enabled keys
       style.textContent = '';
-      chrome.storage.local.get(Object.keys(FOCUS_CSS), (result) => {
+      safeStorageGet(Object.keys(FOCUS_CSS), (result) => {
         Object.keys(FOCUS_CSS).forEach(k => {
           if (result[k] === true) style.textContent += FOCUS_CSS[k];
         });
@@ -898,7 +962,7 @@ let preferredAudioLang = null;
   // Restore focus mode on page load
   function restoreFocusMode() {
     const focusKeys = Object.keys(FOCUS_CSS);
-    chrome.storage.local.get(focusKeys, (result) => {
+    safeStorageGet(focusKeys, (result) => {
       focusKeys.forEach(key => {
         if (result[key] === true) applyFocusStyles(key, true);
       });
@@ -908,7 +972,7 @@ let preferredAudioLang = null;
   // Restore autoplay state on page load
   function restoreAutoplay() {
     // Just reads the value — actual autoplay control is in initAudioPlayer
-    chrome.storage.local.get(['autoplayEnabled'], () => { /* stored */ });
+    safeStorageGet(['autoplayEnabled'], () => { /* stored */ });
   }
 
   function applyRTL(enabled) {
@@ -943,10 +1007,8 @@ let preferredAudioLang = null;
   }
 
   function restoreRTL() {
-    chrome.storage.local.get(['rtlTitleEnabled'], (result) => {
-      if (chrome.runtime?.id) {
-        applyRTL(result.rtlTitleEnabled !== false);
-      }
+    safeStorageGet(['rtlTitleEnabled'], (result) => {
+      applyRTL(result.rtlTitleEnabled !== false);
     });
   }
 
@@ -2004,7 +2066,7 @@ let preferredAudioLang = null;
     return;
   }
   debugLog('[SaveZone] Extension ID:', chrome.runtime.id);
-  chrome.storage.local.get(['extensionEnabled', 'preferredSpeed', 'miniplayerOpacity', 'overlayStyle'], (result) => {
+  safeStorageGet(['extensionEnabled', 'preferredSpeed', 'miniplayerOpacity', 'overlayStyle'], (result) => {
     if (!chrome.runtime?.id) return;
     const globalEnabled = result.extensionEnabled === true;
     const tabOverride = sessionStorage.getItem('ytap_enabled');
@@ -3178,20 +3240,15 @@ let preferredAudioLang = null;
     }
 
     // Apply stored theme immediately
-    if (chrome.runtime?.id) {
-      chrome.storage.local.get('yt_theme', (result) => {
-        if (!chrome.runtime?.id) return;
-        const player = playerContainer.querySelector('.yt-audio-player');
-        if (player) player.classList.toggle('light-mode', result.yt_theme !== 'dark');
-      });
-    }
+    safeStorageGet('yt_theme', (result) => {
+      const player = playerContainer.querySelector('.yt-audio-player');
+      if (player) player.classList.toggle('light-mode', result.yt_theme !== 'dark');
+    });
 
     // ── Apply stored position (viewport-relative, clamped on screen) ──
-    if (chrome.runtime?.id) {
-      chrome.storage.local.get('miniplayerPos', (result) => {
-        if (result.miniplayerPos) restoreMiniplayerPosition(result.miniplayerPos);
-      });
-    }
+    safeStorageGet('miniplayerPos', (result) => {
+      if (result.miniplayerPos) restoreMiniplayerPosition(result.miniplayerPos);
+    });
     // Window resize covers page zoom too (zoom changes the CSS-pixel viewport).
     if (!window._szMiniplayerAnchored) {
       window._szMiniplayerAnchored = true;
@@ -3227,9 +3284,13 @@ let preferredAudioLang = null;
   // current video keeping the playback position.
   function applyAudioLang(lang) {
     preferredAudioLang = lang || null;
-    if (chrome.runtime?.id) {
+    if (hasExtensionContext()) {
       persistSetting({ preferredAudioLang: preferredAudioLang });
-      chrome.storage.local.remove('preferredFormatId');
+      try {
+        chrome.storage.local.remove('preferredFormatId');
+      } catch (error) {
+        debugLog('[SaveZone] could not drop the saved format', error && error.name);
+      }
     }
     if (isEnabled) {
       // Force reload with an explicit id: processCurrentVideo() without arguments
@@ -3828,7 +3889,7 @@ let preferredAudioLang = null;
           setIsLoading(false);
           updateSessionStatus(SESSION_STATUS.READY);
           updatePlayerUI(streamData);
-          chrome.storage.local.get(['autoplayEnabled'], (result) => {
+          safeStorageGet(['autoplayEnabled'], (result) => {
             if (!isEnabled || getVideoId() !== loadedVideoId || loadToken !== navigationRequestToken) return;
             if (result.autoplayEnabled !== false) {
               playMedia(audioElement, 'autoplay').catch(e => debugLog('Audio autoplay failed:', e && e.name));
@@ -3994,8 +4055,9 @@ let preferredAudioLang = null;
       return;
     }
 
-    debugLog(`[SaveZone:DEBUG] Awaiting chrome.storage.local.get for session ${initialSessionId}`);
-    const prefs = await chrome.storage.local.get(['preferredFormatId', 'preferredAudioLang']);
+    debugLog(`[SaveZone:DEBUG] Awaiting storage for session ${initialSessionId}`);
+    // A reloaded extension leaves this script without a context to read from.
+    const prefs = await safeStorageGetAsync(['preferredFormatId', 'preferredAudioLang']);
     debugLog(`[SaveZone:DEBUG] Storage prefs loaded: ${JSON.stringify(prefs)}`);
     preferredAudioLang = prefs.preferredAudioLang || null;
 
@@ -4101,7 +4163,7 @@ let preferredAudioLang = null;
 
 
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  safeAddListener(chrome.runtime && chrome.runtime.onMessage, (message, sender, sendResponse) => {
     if (message.type === 'PLAY') {
       if (audioElement && audioElement.paused) {
         playMedia(audioElement, 'popup-play').catch(e => debugLog('Play failed:', e && e.name));
@@ -4272,9 +4334,8 @@ let preferredAudioLang = null;
   debugLog('SaveZone extension loaded');
 
   // Live-sync theme with popup toggle
-  if (chrome.runtime?.id) {
-    chrome.storage.onChanged.addListener((changes) => {
-      if (!chrome.runtime?.id) return;
+  safeAddListener(chrome.storage && chrome.storage.onChanged, (changes) => {
+      if (!hasExtensionContext()) return;
       if (changes.yt_theme) {
         const isLight = changes.yt_theme.newValue !== 'dark';
         const player = document.querySelector('.yt-audio-player');
@@ -4289,6 +4350,5 @@ let preferredAudioLang = null;
           applyFocusStyles(key, changes[key].newValue === true);
         }
       });
-    });
-  }
+  });
 })();
