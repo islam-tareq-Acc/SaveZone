@@ -53,8 +53,8 @@ ADULT_URLS = [
     "https://sex.com/video/1",
     "https://www.onlyfans.com/someone",
     "https://chaturbate.com/someone",
-    "https://foo-porn-bar.example/v/1",
-    "https://myxxxsite.example/v/1",
+    "https://xxx.com/video/1",
+    "https://cam4.com/someone",
 ]
 
 CLEAN_URLS = [
@@ -84,6 +84,12 @@ def test_subdomains_and_mirrors_match():
     assert server.is_adult_url("https://m.nuvid.com/x")
     assert server.is_adult_url("https://xhms.pro/x")
     assert server.is_adult_url("https://txxx.tube/x")
+
+
+def test_innocent_hosts_that_contain_a_token_are_not_blocked():
+    """Whole labels only: a brand token inside a longer label is not a match."""
+    for url in ["https://xxxl.com/", "https://cam4you.com/"]:
+        assert server.is_adult_url(url) is False, url
 
 
 def test_path_and_query_do_not_block():
@@ -272,7 +278,7 @@ def test_link_formats_blocks_generic_result_with_adult_url(env, monkeypatch):
 def test_block_code_never_reaches_the_popup_as_an_error_text():
     text = server.public_download_error(Exception("ERROR: " + server.ADULT_BLOCKED))
     assert server.ADULT_BLOCKED not in text
-    assert "try again" in text.lower()
+    assert text == "This link is not allowed."
     assert server.public_download_error(Exception("timed out")) == "The site took too long to answer. Try again."
 
 

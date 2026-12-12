@@ -397,9 +397,7 @@ def is_adult_url(url: str) -> bool:
         if host.endswith("." + domain):
             return True
     for label in host.split("."):
-        if label in ADULT_LABELS:
-            return True
-        if any(token in label for token in ADULT_HOST_TOKENS):
+        if label in ADULT_LABELS or label in ADULT_HOST_TOKENS:
             return True
     return False
 
@@ -484,7 +482,7 @@ def public_download_error(exc: Exception) -> str:
     """Error text for the popup: plain English, never an internal block code."""
     text = str(exc)
     if ADULT_BLOCKED in text:
-        return "Download failed. Please try again."
+        return "This link is not allowed."
     lowered = text.lower()
     for needle, message in DOWNLOAD_ERROR_HINTS:
         if needle in lowered:

@@ -81,7 +81,7 @@ def test_empty_failure_still_says_something():
 
 
 def test_adult_block_code_never_reaches_the_user():
-    assert server.public_download_error(Exception(server.ADULT_BLOCKED)) == "Download failed. Please try again."
+    assert server.public_download_error(Exception(server.ADULT_BLOCKED)) == "This link is not allowed."
 
 
 def test_formats_endpoint_returns_the_clear_message(client, monkeypatch):
