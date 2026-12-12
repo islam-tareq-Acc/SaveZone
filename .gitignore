@@ -35,3 +35,6 @@ engine.lock
 .ruff_cache/
 .opencode/
 .token-savior-cache.json
+
+# Built extension folder (python -B build_extension.py)
+extension/

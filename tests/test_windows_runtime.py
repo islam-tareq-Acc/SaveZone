@@ -187,15 +187,13 @@ def test_ffmpeg_executable_works():
 
 
 def test_version_matches_everywhere():
-    """The engine, the source manifest and the built folder carry one version.
+    """The engine and the source manifest carry one version.
 
     Comparing them with server.ENGINE_VERSION instead of a literal keeps a
     release bump to one place and still catches a forgotten file.
     """
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
-    ext_manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["version"] == server.ENGINE_VERSION
-    assert ext_manifest["version"] == manifest["version"]
 
 
 def test_extension_build_contains_only_extension_assets(tmp_path):

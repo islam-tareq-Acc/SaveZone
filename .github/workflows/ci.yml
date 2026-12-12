@@ -46,3 +46,6 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+
+      - name: Build the extension folder
+        run: uv run python -B build_extension.py

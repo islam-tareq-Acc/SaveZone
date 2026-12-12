@@ -18,7 +18,7 @@
   <img src="screenshots/download-formats.png" alt="The format table in the download panel" width="800">
 </p>
 
-> **Windows edition (latest release):** Start with [the Arabic first-run guide](START_HERE_AR.html); release history is in [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, load the `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. Windows does not require uv. Do not copy a virtual environment between computers or operating systems.
+> **Windows edition (latest release):** Start with [the Arabic first-run guide](START_HERE_AR.html); release history is in [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, run `python -B build_extension.py` once (Windows: `SETUP_Windows.cmd` does it), then load the generated `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. Windows does not require uv. Do not copy a virtual environment between computers or operating systems.
 
 
 > 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←
@@ -57,7 +57,7 @@ The local engine runs on `http://127.0.0.1:18743`.
 1. Open `chrome://extensions`
 2. Enable Developer mode
 3. Click “Load unpacked”
-4. Select the `extension` folder
+4. Run `python -B build_extension.py` once, then select the generated `extension` folder
 
 ### 2) Start the engine
 

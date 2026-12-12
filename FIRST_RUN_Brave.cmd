@@ -22,6 +22,14 @@ if not defined PYOK (
 )
 echo Python found.
 echo.
+echo Building the extension folder...
+py -3 -B "%~dp0build_extension.py" >nul 2>&1
+if not exist "%~dp0extension\manifest.json" python -B "%~dp0build_extension.py"
+if not exist "%~dp0extension\manifest.json" (
+  echo Could not build the extension folder. Run SETUP_Windows.cmd and read the error.
+  pause
+  exit /b 1
+)
 echo ONE MANUAL STEP (the browser requires it, it cannot be automated):
 echo   1. Brave opens on the Extensions page. Turn on "Developer mode".
 echo   2. Click "Load unpacked" and choose the "extension" folder

@@ -17,7 +17,9 @@ FOLDERS = ["icons", "player"]
 
 def build(destination: Path | None = None) -> Path:
     dest = destination or ROOT / "extension"
-    dest.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
     for name in FILES:
         shutil.copy2(ROOT / name, dest / name)
     for name in FOLDERS:
