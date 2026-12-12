@@ -128,9 +128,20 @@
       || lower.includes('no audio track to download');
   }
 
+  // Only a format the video was asked for can be fixed by asking again without
+  // it. "No audio format found" means the video itself offered nothing
+  // playable, so a second request just repeats the same 400.
+  function isRetryableFormatDetail(text) {
+    if (!isFormatErrorDetail(text)) return false;
+    const lower = String(text).toLowerCase();
+    return lower.includes('requested format')
+      || lower.includes('does not offer that format');
+  }
+
   root.SaveZonePlayerSupport = {
     createMediaControl: createMediaControl,
     isFormatErrorDetail: isFormatErrorDetail,
+    isRetryableFormatDetail: isRetryableFormatDetail,
     clampDelta: clampDelta,
     toFractions: toFractions,
     fromFractions: fromFractions

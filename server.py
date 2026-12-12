@@ -1785,6 +1785,21 @@ def _prune_finished_batches() -> None:
         PLAYLIST_BATCHES.pop(batch["id"], None)
 
 
+def batch_format_selector(kind: str, format_id: str | None) -> str:
+    """The yt-dlp selector one batch item downloads with.
+
+    Audio prefers m4a/AAC for compatibility, falls back to opus and then to
+    any complete file: an item with no m4a stream used to fail the whole item
+    with "Requested format is not available". Video keeps its merged best and
+    falls back the same way.
+    """
+    if format_id:
+        return format_id
+    if kind == "audio":
+        return "bestaudio[ext=m4a]/bestaudio/best"
+    return "best/bestvideo+bestaudio"
+
+
 def playlist_batch_worker(batch_id: str) -> None:
     """Sequentially download every entry of a batch into its own folder.
 
@@ -1803,9 +1818,7 @@ def playlist_batch_worker(batch_id: str) -> None:
     # Audio batches prefer m4a/AAC for compatibility — matching what the
     # single-download "Best" picks — falling back to opus if a video has
     # no m4a stream. (Plain "bestaudio" grabs opus/webm instead.)
-    fmt = batch["format_id"] or (
-        "bestaudio[ext=m4a]/bestaudio" if batch["kind"] == "audio" else "best"
-    )
+    fmt = batch_format_selector(batch["kind"], batch["format_id"])
     ext = ".m4a" if batch["kind"] == "audio" else ".mp4"
     batch_dir = Path(batch["dir"])
 
@@ -2328,34 +2341,181 @@ def _is_format_selection_error(exc: Exception) -> bool:
     )
 
 
+def _first_line(exc: Exception) -> str:
+    """One short line of a yt-dlp error, for a log line and an error detail."""
+    text = " ".join(str(exc).split())
+    return text[:160] or type(exc).__name__
+
+
+class NoPlayableAudioError(RuntimeError):
+    """yt-dlp read the video but nothing in it can be played as audio."""
+
+    def __init__(self, video_id: str, attempts: list, last_error: Exception | None = None,
+                 rolled_back: str | None = None):
+        self.video_id = video_id
+        self.attempts = attempts
+        self.last_error = last_error
+        self.rolled_back = rolled_back
+        detail = "No audio format found for this video"
+        if rolled_back:
+            detail = f"{detail}. yt-dlp {rolled_back} restored; restart the engine to use it"
+        elif last_error is not None:
+            # The video was read but a client still failed: say what yt-dlp said.
+            detail = f"{detail}. yt-dlp said: {public_download_error(last_error)}"
+        elif attempts:
+            detail = f"{detail} ({attempts[-1]})"
+        super().__init__(detail)
+
+
+def _is_client_retryable_error(exc: Exception) -> bool:
+    """True when a different YouTube client could still answer for this video.
+
+    A format-selection failure, a bot check or a "not available on this app"
+    answer is client-shaped: the next client in the list usually serves the
+    same video fine. A video that is gone (unavailable, private, members-only)
+    stays gone on every client, so those are not retried.
+    """
+    if _is_format_selection_error(exc):
+        return True
+    message = str(exc).lower()
+    return any(
+        needle in message
+        for needle in (
+            "sign in to confirm",
+            "not a bot",
+            "not available on this app",
+            "unsupported client",
+            "no such client",
+            "failed to extract any player response",
+            "no formats",
+        )
+    )
+
+
+def _has_playable_audio(info: dict | None) -> bool:
+    """True when playback could pick a format out of this extraction."""
+    if not info:
+        return False
+    chosen, _ = select_audio_format(info, None)
+    return chosen is not None
+
+
+def _resolved_format_entry(info: dict) -> dict | None:
+    """The single stream yt-dlp resolved itself when asked for bestaudio/best.
+
+    Returns None for a manifest (m3u8) answer: a playlist is not a media file
+    and cannot be relayed to an <audio> element.
+    """
+    url = info.get("url")
+    if not url:
+        return None
+    protocol = str(info.get("protocol") or "")
+    if protocol.startswith("m3u8") or ".m3u8" in str(url):
+        return None
+    return {
+        "format_id": info.get("format_id") or "bestaudio",
+        "ext": info.get("ext") or "m4a",
+        "abr": info.get("abr") or info.get("tbr") or 0,
+        "url": url,
+        "language": info.get("language"),
+        "http_headers": info.get("http_headers") or {},
+        # select_audio_format classifies by codec: this entry is audio only.
+        "acodec": info.get("acodec") or "unknown",
+        "vcodec": "none",
+    }
+
+
+# Client sets tried in order when resolving a playback stream, best first.
+# ("android", "web") is the only combination that still serves format 18, the
+# muxed progressive file that streams without the ~700KB DASH cap, so it goes
+# first. It cannot be the only attempt: YouTube regularly answers the android
+# client with storyboards alone, or with SABR entries that carry no URL, and
+# every video then failed with "No audio format found for this video".
+PLAYBACK_CLIENT_ATTEMPTS: tuple = (
+    ("android", "web"),
+    None,  # yt-dlp's own default clients: the full DASH list
+    ("tv", "web_safari"),
+    ("ios", "mweb"),
+)
+
+
 def _extract_info_for_stream(video_id: str) -> dict:
     """Extract the metadata playback picks its format from.
 
     Playback chooses its own format from ``info["formats"]`` (select_audio_format),
-    so yt-dlp must not select one: with a pinned android client some videos offer
-    only formats the default selector rejects, and yt-dlp then fails the whole
-    extraction with "Requested format is not available" before the format list is
-    ever seen. Asking for every format removes that failure; if a video still
-    trips format selection, the second attempt drops the client pinning.
+    so yt-dlp must not select one. Each client set in PLAYBACK_CLIENT_ATTEMPTS
+    is tried until one returns a video with a playable audio track: an
+    extraction that succeeds but yields nothing playable (storyboards only,
+    URL-less SABR entries) is a miss, not an answer. When no client produces
+    audio, yt-dlp is asked to resolve one stream itself as a last resort, and
+    only then does playback fail, with yt-dlp's own reason attached.
     """
     url = f"https://www.youtube.com/watch?v={video_id}"
+    logger = logging.getLogger("uvicorn.error")
+    attempts: list = []
+    last_info: dict | None = None
     last_error: Exception | None = None
-    for pin_android in (True, False):
-        opts = get_ydl_common_opts(pin_android=pin_android)
+
+    for clients in PLAYBACK_CLIENT_ATTEMPTS:
+        label = "+".join(clients) if clients else "default"
+        opts = get_ydl_common_opts()
         opts["format"] = "all"
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": list(clients)}}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
-                return ydl.extract_info(url, download=False)
-        except Exception as exc:  # noqa: BLE001 - re-raised unless it is a format error
+                info = ydl.extract_info(url, download=False)
+        except Exception as exc:  # noqa: BLE001 - classified just below
             last_error = exc
-            if not _is_format_selection_error(exc):
-                raise
-            logging.getLogger("uvicorn.error").warning(
-                "Format selection failed for %s (pin_android=%s), retrying: %s",
-                video_id, pin_android, str(exc)[:200],
+            attempts.append(f"{label}: {_first_line(exc)}")
+            logger.warning(
+                "Extraction failed for %s with client %s: %s", video_id, label, str(exc)[:200]
             )
-    assert last_error is not None
-    raise last_error
+            if not _is_client_retryable_error(exc):
+                raise
+            continue
+
+        if _has_playable_audio(info):
+            return info
+        last_info = info or {}
+        count = len(last_info.get("formats") or [])
+        attempts.append(f"{label}: {count} formats, none playable as audio")
+        logger.warning(
+            "Client %s returned no playable audio for %s (%s formats)", label, video_id, count
+        )
+
+    # Last resort: let yt-dlp resolve a single stream. Some videos expose one
+    # URL (HLS, or a SABR-resolved track) that never appears as a playable
+    # entry in the format list.
+    opts = get_ydl_common_opts()
+    opts["format"] = "bestaudio/best"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+            resolved = ydl.extract_info(url, download=False)
+    except Exception as exc:  # noqa: BLE001 - reported with the other attempts
+        last_error = exc
+        attempts.append(f"bestaudio/best: {_first_line(exc)}")
+        resolved = None
+    if resolved:
+        entry = _resolved_format_entry(resolved)
+        if entry:
+            info = dict(last_info or resolved)
+            info["formats"] = list((last_info or {}).get("formats") or []) + [entry]
+            return info
+
+    # Nothing worked. If this engine auto-updated its downloader recently, a
+    # bad release is the likeliest cause: put the previous one back and say so.
+    rolled_back = engine_updates.note_extraction_failure(video_id)
+
+    if last_info is None and last_error is not None:
+        # Nothing was ever extracted: hand yt-dlp's own error to the caller so
+        # the answer carries the real reason instead of a generic 400.
+        if rolled_back:
+            raise RuntimeError(
+                f"{last_error} (yt-dlp {rolled_back} restored; restart the engine to use it)"
+            )
+        raise last_error
+    raise NoPlayableAudioError(video_id, attempts, last_error, rolled_back)
 
 
 def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
@@ -2370,7 +2530,10 @@ def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
         if cached and cached["expires"] > now:
             return cached
 
-    info = _extract_info_for_stream(video_id)
+    try:
+        info = _extract_info_for_stream(video_id)
+    except NoPlayableAudioError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     chosen, _ = select_audio_format(info, format_id)
     if not chosen:
         raise HTTPException(
@@ -2419,7 +2582,10 @@ def get_stream(
     video_id = sanitize_video_id(video_id)
 
     try:
-        info = _extract_info_for_stream(video_id)
+        try:
+            info = _extract_info_for_stream(video_id)
+        except NoPlayableAudioError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         chosen, ordered_formats = select_audio_format(info, format_id, audio_lang)
         if not chosen:
             raise HTTPException(

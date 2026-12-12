@@ -157,6 +157,13 @@ function makeElement() {
   assert.equal(PS.isFormatErrorDetail('{"detail":"HTTP Error 403"}'), false);
   assert.equal(PS.isFormatErrorDetail(''), false);
   assert.equal(PS.isFormatErrorDetail(null), false);
+  // Only a requested format can be fixed by asking again without it.
+  assert.equal(PS.isRetryableFormatDetail('{"detail":"Requested format is not available"}'), true);
+  assert.equal(PS.isRetryableFormatDetail('This video does not offer that format. Pick another quality.'), true);
+  assert.equal(PS.isRetryableFormatDetail('No audio format found for this video'), false);
+  assert.equal(PS.isRetryableFormatDetail('This video has no audio track to download.'), false);
+  assert.equal(PS.isRetryableFormatDetail('{"detail":"HTTP Error 403"}'), false);
+  assert.ok(contentSource.includes('isRetryableFormatDetail'), 'fetchStreamUrl only retries a requested format');
   assert.ok(contentSource.includes('PS.isFormatErrorDetail'), 'fetchStreamUrl recognises the format error');
   assert.ok(contentSource.includes('retrying with the engine default'), 'fetchStreamUrl retries once without a format id');
 

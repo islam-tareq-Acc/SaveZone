@@ -2460,7 +2460,10 @@ let preferredAudioLang = null;
         // engine then answers 400 with yt-dlp's "Requested format is not
         // available". Ask once more with the engine's own format choice before
         // giving up on the video.
-        if (formatId && PS && PS.isFormatErrorDetail(text)) {
+        const retryableFormat = PS && (typeof PS.isRetryableFormatDetail === 'function'
+          ? PS.isRetryableFormatDetail(text)
+          : PS.isFormatErrorDetail(text));
+        if (formatId && retryableFormat) {
           debugLog('[SaveZone] Requested format is not available; retrying with the engine default');
           const retryQuery = audioLang ? `?audio_lang=${encodeURIComponent(audioLang)}` : '';
           const retry = await engineFetchViaBackground(`/stream/${videoId}${retryQuery}`);
