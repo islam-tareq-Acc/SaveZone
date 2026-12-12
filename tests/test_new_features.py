@@ -22,6 +22,7 @@ def env(tmp_path, monkeypatch):
 
 def picker(monkeypatch, code):
     monkeypatch.setenv("SAVEZONE_PICKER_CMD", json.dumps([sys.executable, "-c", code]))
+    monkeypatch.setenv("SAVEZONE_PICKER_ALLOW", "1")
 
 
 def test_settings_merge_keeps_other_keys(env):
@@ -195,6 +196,7 @@ def test_audio_fallback_keeps_extract_audio_with_subtitles(env, monkeypatch):
 def test_windows_picker_command_is_encoded_and_sta(monkeypatch):
     import base64
     monkeypatch.delenv("SAVEZONE_PICKER_CMD", raising=False)
+    monkeypatch.delenv("SAVEZONE_PICKER_ALLOW", raising=False)
     monkeypatch.setattr(server.os, "name", "nt")
     cmd = server.folder_picker_command()
     assert cmd[0] == "powershell.exe" and "-STA" in cmd and "-EncodedCommand" in cmd

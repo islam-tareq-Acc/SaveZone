@@ -1115,7 +1115,7 @@ _TK_PICKER_PY = (
 
 def folder_picker_command() -> list[str] | None:
     override = os.environ.get("SAVEZONE_PICKER_CMD")
-    if override:
+    if override and os.environ.get("SAVEZONE_PICKER_ALLOW") == "1":
         try:
             cmd = json.loads(override)
             if isinstance(cmd, list) and all(isinstance(x, str) for x in cmd):
