@@ -59,7 +59,7 @@ API_AUTH_TOKEN = "savezone-local-2026"
 
 # One source for the engine version: /ping reports it and the tests compare it
 # with manifest.json, so a release bump is this line plus the two manifests.
-ENGINE_VERSION = "1.9.19"
+ENGINE_VERSION = "1.1.0"
 
 # Resolved stream URLs are cached so /stream followed by /audio doesn't
 # extract the same video twice. googlevideo URLs live ~6h; refresh hourly.

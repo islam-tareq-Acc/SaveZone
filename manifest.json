@@ -3,7 +3,7 @@
   "minimum_chrome_version": "116",
   "name": "SaveZone",
   "short_name": "SaveZone",
-  "version": "1.9.19",
+  "version": "1.1.0",
   "description": "Play YouTube through a local audio engine, download audio/video and playlists from YouTube or any yt-dlp-supported link, and hide distractions with Focus Mode.",
   "author": "Abdelrahman Zaki and Islam Tareq",
   "permissions": [
