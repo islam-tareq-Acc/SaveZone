@@ -530,6 +530,31 @@ def resolve_link_url(url: str) -> str:
     return current
 
 
+def is_transient_extract_error(exc: Exception) -> bool:
+    """True when asking yt-dlp again could plausibly succeed.
+
+    Anything unrecognised is retried once, which is what absorbs guest-page
+    A/B flips and one-off extractor hiccups. A link that is gone, private,
+    region-locked, unsupported or behind a bot check answers the same way
+    every time: retrying only doubles the wait and replaces the real reason
+    with the second attempt's copy of it.
+    """
+    message = str(exc).lower()
+    permanent = (
+        "video unavailable",
+        "this video is unavailable",
+        "private video",
+        "members-only",
+        "age-restricted",
+        "not available in your country",
+        "unsupported url",
+        "is not a valid url",
+        "sign in to confirm",
+        "not a bot",
+    )
+    return not any(needle in message for needle in permanent)
+
+
 def extract_link_info(url: str) -> dict:
     """Extract info for a pasted link with one retry.
 
@@ -547,6 +572,11 @@ def extract_link_info(url: str) -> dict:
             last_exc = RuntimeError("Could not read this link")
         except Exception as exc:
             last_exc = exc
+            # A link that is gone, private or unsupported answers the same way
+            # every time: asking again only doubles the wait and replaces the
+            # real reason with the second attempt's copy of it.
+            if not is_transient_extract_error(exc):
+                raise
         if attempt == 1:
             time.sleep(1)
     raise last_exc  # type: ignore[misc]
