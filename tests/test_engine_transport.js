@@ -2,7 +2,8 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert/strict');
 const source = fs.readFileSync(require('path').join(__dirname, '..', 'content.js'), 'utf8');
-const a = source.indexOf('  function engineFetchViaBackground(');
+// Start at the context guards: the slice below the old start now calls them.
+const a = source.indexOf('  function hasExtensionContext(');
 const b = source.indexOf('  function clearPendingNavigationRetry(', a);
 const fn = source.slice(a, b);
 async function test() {

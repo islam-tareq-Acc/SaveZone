@@ -680,6 +680,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const bdi = document.createElement('bdi');
         bdi.textContent = String(data.version)
           + (data.ytdlp_version ? ' · yt-dlp ' + String(data.ytdlp_version) : '');
+        const update = data.ytdlp_update || {};
+        if (update.pending_restart) {
+          // The engine installs a newer downloader in the background; it only
+          // takes effect on the next start, and a silent version change is
+          // exactly the kind of thing that looks like a bug later.
+          const pending = document.createElement('bdi');
+          pending.textContent = ' · ' + szT('engine_restart_needed');
+          pending.style.color = '#2f7d32';
+          el.appendChild(pending);
+        } else if (data.ytdlp_stale) {
+          // The downloader behind the engine is what YouTube breaks first, and
+          // an old one fails silently. Say it where the version is shown.
+          const warn = document.createElement('bdi');
+          warn.textContent = ' · ' + szT('engine_outdated');
+          warn.style.color = '#c47f17';
+          warn.title = data.ytdlp_age_days
+            ? 'yt-dlp is ' + data.ytdlp_age_days + ' days old — run START_SaveZone.cmd to update it'
+            : 'yt-dlp is old — run START_SaveZone.cmd to update it';
+          el.appendChild(warn);
+        }
         el.appendChild(bdi);
       }
     })

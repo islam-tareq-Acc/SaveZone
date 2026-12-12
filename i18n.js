@@ -10,6 +10,8 @@
   const STR = {
     // header
     engine_offline: 'Engine offline',
+    engine_outdated: 'update needed',
+    engine_restart_needed: 'restart to finish the update',
     starting_engine: 'Starting engine...',
     title_copy_link: 'Copy video link + title',
     title_refresh: 'Refresh',
@@ -217,6 +219,8 @@
   };
   const AR = {
     engine_offline: 'المحرك غير متصل',
+    engine_outdated: 'تحديث مطلوب',
+    engine_restart_needed: 'أعد تشغيل المحرك لإكمال التحديث',
     starting_engine: 'جاري تشغيل المحرك...',
     title_copy_link: 'نسخ رابط الفيديو والعنوان',
     title_refresh: 'تحديث',

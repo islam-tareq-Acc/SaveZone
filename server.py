@@ -1,5 +1,6 @@
 import base64
 import json
+from datetime import date
 import logging
 import os
 import re
@@ -14,9 +15,19 @@ from urllib.parse import urlencode, urlsplit
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import engine_updates
 import imageio_ffmpeg
 import uvicorn
-import yt_dlp
+
+try:
+    import yt_dlp
+except Exception as _ytdlp_import_error:  # noqa: BLE001
+    # A bad auto-update must not brick the engine: put the last working copy
+    # back and try once more before giving up on starting at all.
+    engine_updates.log_event("import", f"yt_dlp failed to import: {_ytdlp_import_error}")
+    if not engine_updates.restore_backup():
+        raise
+    import yt_dlp  # noqa: F811
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -53,6 +64,45 @@ ENGINE_VERSION = "1.9.13"
 STREAM_URL_TTL_SECONDS = 3600
 _stream_url_cache: dict[str, dict] = {}
 _stream_url_cache_lock = threading.Lock()
+
+# Both caches are bounded: nothing used to remove anything, so a long-running
+# engine kept every URL and playlist it had ever resolved.
+STREAM_CACHE_MAX_ENTRIES = 64
+PLAYLIST_CACHE_MAX_ENTRIES = 8
+
+# YouTube changes often enough that a yt-dlp older than this starts failing on
+# whole classes of videos. /ping reports the age so the popup can say the
+# engine needs an update instead of the failure looking like a SaveZone bug.
+YTDLP_STALE_AFTER_DAYS = 45
+
+
+def ytdlp_age_days(version: str | None = None) -> int | None:
+    """Days since the installed yt-dlp was released, from its dated version.
+
+    yt-dlp versions look like 2026.12.6 or 2026.10.21.3. Anything else (a dev
+    build, a fork) returns None, and then no age is claimed for it.
+    """
+    raw = version if version is not None else getattr(yt_dlp.version, "__version__", "")
+    match = re.match(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})", str(raw or ""))
+    if not match:
+        return None
+    try:
+        released = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
+    return max(0, (date.today() - released).days)
+
+
+def _prune_expired(cache: dict, now: float, ttl_seconds: float, stamp_key: str, max_entries: int) -> None:
+    """Drop expired entries and keep a cache bounded.
+
+    Call under the cache's lock, before inserting.
+    """
+    for key in [k for k, v in cache.items() if now - (v or {}).get(stamp_key, 0) >= ttl_seconds]:
+        cache.pop(key, None)
+    while len(cache) > max_entries:
+        oldest = min(cache, key=lambda k: cache[k].get(stamp_key, 0))
+        cache.pop(oldest, None)
 
 # Persist the chosen save folder so it survives engine restarts.
 SETTINGS_DIR = settings_dir()
@@ -129,6 +179,8 @@ if _persisted_path is not None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Background only: a slow or offline PyPI never delays the first request.
+    engine_updates.start_background_updater()
     yield
     shutdown_active_downloads()
 
@@ -569,9 +621,23 @@ def get_ydl_common_opts(pin_android: bool = False) -> dict:
 @app.get("/ping")
 async def ping():
     ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
+    age = ytdlp_age_days(ytdlp_ver)
+    update_state = engine_updates.state_summary()
+    stale = bool(age is not None and age > YTDLP_STALE_AFTER_DAYS)
+    latest = update_state.get("latest")
+    if stale and latest and not engine_updates.is_newer(latest, ytdlp_ver):
+        # Nothing newer can be installed on this Python: nagging is noise.
+        stale = False
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
             "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
-            "version": f"{ENGINE_VERSION}-windows", "ytdlp_version": ytdlp_ver}
+            "version": f"{ENGINE_VERSION}-windows", "ytdlp_version": ytdlp_ver,
+            # An old downloader fails on whole classes of videos without
+            # saying so; the popup reads these two fields and says it out loud.
+            "ytdlp_age_days": age,
+            "ytdlp_stale": stale,
+            # What the updater is doing, so the popup can say "restart to
+            # finish the update" instead of the version changing silently.
+            "ytdlp_update": update_state}
 
 
 def collect_and_dedupe_formats(info: dict) -> dict:
