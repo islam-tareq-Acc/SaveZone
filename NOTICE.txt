@@ -3,12 +3,10 @@ https://www.linkedin.com/in/islam-tareq-acc
 https://github.com/islam-tarek-Acc
 
 This package is a modified fork of SaveZone by Abdelrahman Zaki
-(https://github.com/AbdelrhmanUZaki), released under the MIT License. The
-upstream copyright notice and permission notice are reproduced verbatim in the
-LICENSE file and must stay with every copy or substantial portion of this
-software, including modified builds.
+(https://github.com/AbdelrhmanUZaki), released under the MIT License
+(reproduced in full in LICENSE). The upstream copyright notice and
+permission notice must stay with every copy or substantial portion of
+this software, including modified builds.
 
-Modifications and new code in this enhanced edition are Copyright (c) 2026
-Islam Tareq, all rights reserved, as stated at the top of the LICENSE file.
-That notice covers only the modifications and new code; the upstream code
-stays under MIT.
+Modifications and new code in this edition are contributed under the
+same MIT License, so the whole repository stays MIT.
