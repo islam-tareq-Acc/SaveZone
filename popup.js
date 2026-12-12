@@ -3032,7 +3032,7 @@ ${isComplete && d.path ? `
       rangeRow = document.createElement('div');
       rangeRow.id = 'plLinkRange';
       rangeRow.style.cssText = 'display:flex; gap:4px; align-items:center; margin:6px 0 2px;';
-      rangeRow.innerHTML = '<span style="font-size:9px;color:var(--text-muted);">' + szT('pl_range_label') + '</span>'
+      rangeRow.innerHTML = '<span style="font-size:9px;color:var(--text-muted);margin-right:4px;white-space:nowrap;">' + szT('pl_range_label') + '</span>'
         + '<input id="plLinkFrom" type="number" min="1" style="width:48px;font-size:10px;padding:2px 4px;">'
         + '<span style="font-size:9px;color:var(--text-muted);">-</span>'
         + '<input id="plLinkTo" type="number" min="1" style="width:48px;font-size:10px;padding:2px 4px;">';
