@@ -128,7 +128,15 @@ def test_batch_audio_selector_stays_audio_only():
         "an audio batch must fail honestly rather than save a video file"
     )
     assert "bestvideo+bestaudio" in server.batch_format_selector("video", None)
-    assert server.batch_format_selector("audio", "251") == "251", "an explicit pick is used as-is"
+    # An explicit pick is tried first, but the batch must survive the entries
+    # that do not carry it, so the audio-only chain follows it. (This used to
+    # assert the id was used alone, which is exactly what broke a batch whose
+    # first video had a format the others did not.)
+    picked = server.batch_format_selector("audio", "251")
+    assert picked.startswith("251/"), picked
+    assert "/best" not in picked.replace("bestaudio", ""), (
+        "the fallback behind a picked audio format stays audio-only"
+    )
 
 
 # ── a stale downloader is reported, not hidden ──────────────────────────

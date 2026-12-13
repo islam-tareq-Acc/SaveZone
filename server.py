@@ -46,10 +46,26 @@ class SubtitleSettingsRequest(BaseModel):
     langs: str | None = None
 
 
+class FormatSpec(BaseModel):
+    """What the picked quality means, not which format one video has.
+
+    The popup picks a quality from the playlist's FIRST video. That video's
+    format id does not exist on every other entry, which is how a batch used
+    to fail with "This video does not offer that format". These numbers let
+    the engine express the same choice as a selector every entry satisfies.
+    """
+    height: int | None = None
+    fps: float | None = None
+    abr: int | None = None
+    ext: str | None = None
+    has_audio: bool | None = None
+
+
 class PlaylistStartRequest(BaseModel):
     playlist_id: str
     kind: str = "audio"  # "audio" | "video"
     format_id: str | None = None
+    format_spec: FormatSpec | None = None
     start: int | None = None  # 1-based inclusive
     end: int | None = None
 
@@ -59,6 +75,7 @@ class LinkPlaylistStartRequest(BaseModel):
     url: str
     kind: str = "video"
     format_id: str | None = None
+    format_spec: FormatSpec | None = None
     start: int | None = None  # 1-based inclusive
     end: int | None = None
     cookies: int = 1
@@ -2405,19 +2422,87 @@ def _prune_finished_batches() -> None:
         PLAYLIST_BATCHES.pop(batch["id"], None)
 
 
-def batch_format_selector(kind: str, format_id: str | None) -> str:
+# A format id or selector we are willing to hand to yt-dlp. Ids are
+# "137", "137+140", "hls-720" or "best"; anything with shell-ish or
+# whitespace characters is not one, and is dropped rather than passed on.
+FORMAT_SELECTOR_RE = re.compile(r"^[A-Za-z0-9_.:+\-\[\]=<>!/ ]{1,120}$")
+
+
+def sanitize_format_selector(value: str | None) -> str | None:
+    """The selector when it is one, else None (the caller uses the default)."""
+    text = (value or "").strip()
+    if not text or not FORMAT_SELECTOR_RE.fullmatch(text):
+        return None
+    return text
+
+
+def _spec_value(spec, name: str):
+    """One field of a FormatSpec, whether it is the model or a plain dict."""
+    if spec is None:
+        return None
+    if isinstance(spec, dict):
+        return spec.get(name)
+    return getattr(spec, name, None)
+
+
+def _video_selector(spec) -> str:
+    """A video selector every entry can satisfy.
+
+    ``bestvideo[height<=H]+bestaudio`` gives the picked height when an entry
+    has it and the closest it does have otherwise; the trailing ``/best``
+    covers an entry with only a single muxed file (no separate audio stream).
+    """
+    height = int(_spec_value(spec, "height") or 0)
+    if height:
+        return (
+            f"bestvideo[height<={height}]+bestaudio/"
+            f"best[height<={height}]/"
+            "bestvideo+bestaudio/best"
+        )
+    return "bestvideo+bestaudio/best"
+
+
+def _audio_selector(spec) -> str:
+    """An audio selector every entry can satisfy with an audio-only stream.
+
+    m4a/AAC first for compatibility, then any audio-only stream at or under
+    the picked bitrate, then any audio-only stream at all. It deliberately
+    stops at audio-only: a batch that saves a video file in answer to an
+    audio request is the bug the last round fixed. An entry with no
+    audio-only stream is still covered — run_single_download falls back to a
+    complete file and extracts its track to m4a, so the saved file is audio
+    either way.
+    """
+    abr = int(_spec_value(spec, "abr") or 0)
+    chain = []
+    if abr:
+        chain += [f"bestaudio[ext=m4a][abr<={abr}]", f"bestaudio[abr<={abr}]"]
+    chain += ["bestaudio[ext=m4a]", "bestaudio"]
+    return "/".join(chain)
+
+
+def batch_format_selector(
+    kind: str, format_id: str | None, format_spec=None
+) -> str:
     """The yt-dlp selector one batch item downloads with.
 
-    Audio prefers m4a/AAC for compatibility, then any audio-only stream. It
-    never falls back to a complete video file: an audio request that saves a
-    video is not the thing that was asked for, so a source with no audio-only
-    stream fails with its own reason instead. Video keeps its merged best.
+    A batch asks many entries for one quality, and they do not all have the
+    same formats: one has no audio-only stream, one stops at 480p, one is a
+    single muxed file. So the request is the picked format id FIRST (the
+    exact thing that was offered, when the entry has it) and then a selector
+    built from the quality itself, which every entry can satisfy. yt-dlp walks
+    the ``/`` alternatives in order, so this degrades per entry instead of
+    failing the entry.
     """
-    if format_id:
-        return format_id
-    if kind == "audio":
-        return "bestaudio[ext=m4a]/bestaudio"
-    return "best/bestvideo+bestaudio"
+    exact = sanitize_format_selector(format_id)
+    tolerant = (
+        _audio_selector(format_spec)
+        if kind == "audio"
+        else _video_selector(format_spec)
+    )
+    if exact and exact not in tolerant:
+        return f"{exact}/{tolerant}"
+    return tolerant
 
 
 def playlist_batch_worker(batch_id: str) -> None:
@@ -2438,7 +2523,11 @@ def playlist_batch_worker(batch_id: str) -> None:
     # Audio batches prefer m4a/AAC for compatibility — matching what the
     # single-download "Best" picks — falling back to opus if a video has
     # no m4a stream. (Plain "bestaudio" grabs opus/webm instead.)
-    fmt = batch_format_selector(batch["kind"], batch["format_id"])
+    # The selector is built once for the batch but written so every entry can
+    # satisfy it: the entries of one playlist do not share one format list.
+    fmt = batch_format_selector(
+        batch["kind"], batch["format_id"], batch.get("format_spec")
+    )
     ext = ".m4a" if batch["kind"] == "audio" else ".mp4"
     batch_dir = Path(batch["dir"])
 
@@ -2579,7 +2668,10 @@ async def playlist_start(
         "playlist_id": playlist_id,
         "title": title,
         "kind": body.kind,
-        "format_id": body.format_id,
+        "format_id": sanitize_format_selector(body.format_id),
+        # The quality, not one entry's format id, so the worker can ask every
+        # entry for it and each one answers with the closest it has.
+        "format_spec": body.format_spec.model_dump() if body.format_spec else None,
         "state": "running",
         "dir": str(batch_dir),
         "entries": [
@@ -2667,7 +2759,8 @@ def start_link_playlist(
         "playlist_id": playlist_key,
         "title": title,
         "kind": body.kind,
-        "format_id": body.format_id,
+        "format_id": sanitize_format_selector(body.format_id),
+        "format_spec": body.format_spec.model_dump() if body.format_spec else None,
         "state": "running",
         "dir": str(batch_dir),
         "source_url": url,

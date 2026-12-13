@@ -3081,7 +3081,10 @@ ${isComplete && d.path ? `
     }
 
     // Each quality row carries its own download button — same shape as the
-    // single-video basic tab.
+    // single-video basic tab. The labels come from ONE entry's formats, so
+    // they are worded as the ceiling: "up to 1080p" is what every video in
+    // the playlist will get (or the best it has), not "all of them are 1080p".
+    const upto = szT('pl_upto');
     list.innerHTML = fmts.map(f => {
       const per = plEstimateFor(f);
       const total = per * (plInfo.count || 0);
@@ -3090,7 +3093,7 @@ ${isComplete && d.path ? `
       return `
         <div class="pl-quality-row" data-pl-fmt="${f.format_id}">
           <div style="flex:1; min-width:0;">
-            <div style="font-size:10px; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(f.quality_label || f.format_id)} <span style="color:var(--text-muted);">· ${escapeHTML(f.ext || '')}</span></div>
+            <div style="font-size:10px; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${upto} ${escapeHTML(f.quality_label || f.format_id)} <span style="color:var(--text-muted);">· ${escapeHTML(f.ext || '')}</span></div>
             <div style="font-size:8px; color:var(--text-muted); white-space:nowrap;">${perStr}${totalStr}</div>
           </div>
           <button class="dl-btn-basic" data-pl-dl="${f.format_id}" title="Download all ${plInfo.count} videos in this quality" style="flex-shrink:0; display:flex; align-items:center; gap:3px; padding:4px 7px;">
@@ -3122,6 +3125,22 @@ ${isComplete && d.path ? `
     if (hero) hero.style.display = 'none';
   }
 
+  // What the picked quality means, so the engine can ask every entry for it.
+  // The format id belongs to the playlist's first video and is missing from
+  // other entries; the numbers below are true of the whole batch.
+  function plFormatSpec(entry) {
+    const spec = {};
+    if (plKind === 'video') {
+      if (Number(entry.height) > 0) spec.height = Number(entry.height);
+      if (Number(entry.fps) > 0) spec.fps = Number(entry.fps);
+      spec.has_audio = !!entry.has_audio;
+    } else if (Number(entry.abr) > 0) {
+      spec.abr = Number(entry.abr);
+    }
+    if (entry.ext) spec.ext = String(entry.ext);
+    return spec;
+  }
+
   async function startPlaylistBatch(entry) {
     if ((!currentPlaylistId && !plLinkUrl) || !plInfo || !entry) {
       showToast(szT('pick_quality'), 'error', 3000);
@@ -3130,6 +3149,7 @@ ${isComplete && d.path ? `
     const formatId = plKind === 'audio'
       ? String(entry.format_id)
       : (entry.has_audio ? String(entry.format_id) : `${entry.format_id}+bestaudio`);
+    const formatSpec = plFormatSpec(entry);
     const per = plEstimateFor(entry);
 
     // A pasted playlist can be taken whole or as a range of its entries.
@@ -3149,7 +3169,7 @@ ${isComplete && d.path ? `
     const sizeLine = per > 0 ? `\n≈ ${formatBytes(per)}${szT('per_video')} · ≈ ${formatBytes(total)} ${szT('total_word')}` : '';
 
     const ok = await showConfirmDialog(
-      szT('pl_download_q').replace('{title}', plInfo.title).replace('{count}', wanted).replace('{quality}', entry.quality_label || formatId).replace('{sizeline}', sizeLine),
+      szT('pl_download_q').replace('{title}', plInfo.title).replace('{count}', wanted).replace('{quality}', szT('pl_upto') + ' ' + (entry.quality_label || formatId)).replace('{sizeline}', sizeLine),
       szT('download_n').replace('{n}', wanted), szT('cancel')
     );
     if (!ok) return;
@@ -3167,8 +3187,8 @@ ${isComplete && d.path ? `
     }
 
     const startBody = plLinkUrl
-      ? { url: plLinkUrl, kind: plKind, format_id: formatId, start: from, end: to, cookies: plLinkCookies ? 1 : 0 }
-      : { playlist_id: currentPlaylistId, kind: plKind, format_id: formatId };
+      ? { url: plLinkUrl, kind: plKind, format_id: formatId, format_spec: formatSpec, start: from, end: to, cookies: plLinkCookies ? 1 : 0 }
+      : { playlist_id: currentPlaylistId, kind: plKind, format_id: formatId, format_spec: formatSpec };
     const startUrl = plLinkUrl ? '/link/playlist/start' : '/playlist/start';
 
     try {
