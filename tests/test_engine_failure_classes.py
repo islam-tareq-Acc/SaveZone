@@ -114,6 +114,10 @@ def test_missing_auth_is_401_not_a_crash(client):
 def test_save_path_accepts_an_arabic_folder_with_spaces(client, tmp_path, monkeypatch):
     folder = tmp_path / "مجلد التحميل الجديد"
     monkeypatch.setattr(server, "SAVE_PATH", tmp_path)
+    # This endpoint persists the folder. Without this, running the suite
+    # overwrote the real settings file and the engine started saving into a
+    # pytest temp directory that is deleted afterwards.
+    monkeypatch.setattr(server, "persist_save_path", lambda path: None)
     response = client.post("/settings/save_path", headers=H, json={"path": str(folder)})
     body = response.json()
     assert body["status"] == "ok", body
@@ -122,6 +126,7 @@ def test_save_path_accepts_an_arabic_folder_with_spaces(client, tmp_path, monkey
 
 def test_save_path_reports_an_unwritable_folder(client, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SAVE_PATH", tmp_path)
+    monkeypatch.setattr(server, "persist_save_path", lambda path: None)
     locked = tmp_path / "locked"
     locked.mkdir()
     locked.chmod(0o500)
