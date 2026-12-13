@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 import collections
+
+import engine_restart
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -294,9 +296,22 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
                                 break
                         time.sleep(0.25)
                 stop_child(child)
+                planned = (child is not None
+                           and child.returncode == engine_restart.RESTART_EXIT_CODE)
                 child = None
             if stopping():
                 break
+            if planned:
+                # It asked to come back on a new downloader. Not a crash: no
+                # backoff, no count against the limit, and wait for the port
+                # the old process is still closing.
+                logger.info("Engine restarted itself (exit %s); bringing it back",
+                            engine_restart.RESTART_EXIT_CODE)
+                print("Engine is restarting itself to finish an update...", flush=True)
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and port_is_free(port) is False:
+                    time.sleep(0.25)
+                continue
             now = time.monotonic()
             while restart_times and now - restart_times[0] > 3600:
                 restart_times.popleft()

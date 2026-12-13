@@ -454,6 +454,16 @@ def state_summary() -> dict:
     }
 
 
+def _ignore_update(result: dict) -> None:
+    return None
+
+
+# Who to tell when a new downloader was installed. The engine swaps this for
+# its own restart request; the default does nothing (a bare updater is still
+# usable on its own).
+on_updated = _ignore_update
+
+
 def start_background_updater() -> None:
     """One check at startup, then daily. Never blocks a request."""
     if _started.is_set():
@@ -472,7 +482,13 @@ def start_background_updater() -> None:
         time.sleep(FIRST_CHECK_DELAY_SECONDS)
         while True:
             try:
-                check_and_update()
+                result = check_and_update()
+                if isinstance(result, dict) and result.get("status") == "updated":
+                    # The new downloader only exists for a process that starts
+                    # after this one. Nobody should have to open a CMD window
+                    # for that: the engine asks its launcher to restart it as
+                    # soon as the download queue is empty.
+                    on_updated(result)
             except Exception as exc:  # noqa: BLE001 - the updater must never kill the engine
                 log_event("check", f"update check failed: {exc}")
             time.sleep(CHECK_INTERVAL_SECONDS)

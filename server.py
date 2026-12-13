@@ -17,6 +17,7 @@ from urllib.parse import urlencode, urlsplit
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import engine_restart
 import engine_updates
 import imageio_ffmpeg
 import uvicorn
@@ -87,6 +88,13 @@ API_AUTH_TOKEN = "savezone-local-2026"
 # One source for the engine version: /ping reports it and the tests compare it
 # with manifest.json, so a release bump is this line plus the two manifests.
 ENGINE_VERSION = "1.1.0"
+
+# Every engine process gets an identity, whichever launcher started it. The
+# popup needs it to tell "the engine restarted" from "the same process is
+# still answering", and run_engine.sh never set one before, so /ping answered
+# an empty string and two different processes looked identical.
+ENGINE_INSTANCE_ID = os.getenv("SAVEZONE_INSTANCE_ID") or uuid.uuid4().hex
+ENGINE_STARTED_AT = time.time()
 
 # Resolved stream URLs are cached so /stream followed by /audio doesn't
 # extract the same video twice. googlevideo URLs live ~6h; refresh hourly.
@@ -216,6 +224,11 @@ async def lifespan(app: FastAPI):
     # popup stops saying "restart to finish the update" from here.
     engine_updates.clear_pending_restart_on_start()
     # Background only: a slow or offline PyPI never delays the first request.
+    # A new downloader takes effect only in a new process: let the launcher
+    # restart this one as soon as nothing is downloading.
+    engine_updates.on_updated = lambda result: request_engine_restart(
+        f"downloader updated to {result.get('to') or 'a newer version'}"
+    )
     engine_updates.start_background_updater()
     yield
     shutdown_active_downloads()
@@ -1164,7 +1177,11 @@ async def ping():
         # Nothing newer can be installed on this Python: nagging is noise.
         stale = False
     return {"status": "ok", "mode": os.getenv("ENGINE_MODE", "manual"),
-            "engine": "savezone", "instance": os.getenv("SAVEZONE_INSTANCE_ID", ""),
+            "engine": "savezone", "instance": ENGINE_INSTANCE_ID,
+            # Uptime is the other half of the identity proof: a restarted
+            # engine is a young process, not just a new random string.
+            "started_at": ENGINE_STARTED_AT,
+            "uptime_s": round(time.time() - ENGINE_STARTED_AT, 1),
             "version": f"{ENGINE_VERSION}-windows", "ytdlp_version": ytdlp_ver,
             # An old downloader fails on whole classes of videos without
             # saying so; the popup reads these two fields and says it out loud.
@@ -1173,6 +1190,9 @@ async def ping():
             # What the updater is doing, so the popup can say "restart to
             # finish the update" instead of the version changing silently.
             "ytdlp_update": update_state,
+            # A restart is on its way (an update landed or he asked for one):
+            # the popup says so instead of showing a dead engine.
+            "restart_pending": restart_pending(),
             # Video downloads merge two streams; without ffmpeg they fail.
             # The popup says so before the attempt instead of after.
             "ffmpeg_ok": ffmpeg_available()}
@@ -1364,6 +1384,91 @@ async def clear_download_history(x_savezone_auth: str | None = Header(default=No
             if download.get("state") in TERMINAL_DOWNLOAD_STATES:
                 del ACTIVE_DOWNLOADS[dl_id]
     return {"status": "success"}
+
+
+# ── restarting itself ────────────────────────────────────────────────────
+# A restart is never allowed to cut a download in half: the request waits for
+# the queue to drain, then exits with the code the launcher treats as planned.
+_restart_lock = threading.Lock()
+_restart_requested = threading.Event()
+_restart_reason: list[str] = []
+_restart_watcher_started = False
+
+
+def active_download_count() -> int:
+    """Downloads that are still running or paused, i.e. not safe to cut."""
+    with _downloads_lock:
+        return sum(
+            1 for download in ACTIVE_DOWNLOADS.values()
+            if download.get("state") not in TERMINAL_DOWNLOAD_STATES
+        )
+
+
+def request_engine_restart(reason: str = "requested") -> dict:
+    """Ask the engine to restart itself once nothing is downloading."""
+    global _restart_watcher_started
+    with _restart_lock:
+        first = not _restart_requested.is_set()
+        if first:
+            _restart_reason.append(reason)
+        _restart_requested.set()
+        if not _restart_watcher_started:
+            _restart_watcher_started = True
+            threading.Thread(target=_restart_watcher, daemon=True).start()
+    logging.getLogger("uvicorn.error").info(
+        "Restart requested (%s); waiting for downloads to finish", reason
+    )
+    return {"status": "restarting", "downloads": active_download_count(),
+            "reason": _restart_reason[-1] if _restart_reason else reason}
+
+
+def restart_pending() -> bool:
+    return _restart_requested.is_set()
+
+
+def _restart_watcher() -> None:
+    """Wait for the queue to drain, then exit with the restart code."""
+    logger = logging.getLogger("uvicorn.error")
+    waiting_since = time.time()
+    last_note = 0.0
+    while True:
+        remaining = active_download_count()
+        if remaining == 0:
+            break
+        now = time.time()
+        if now - last_note >= 60:
+            last_note = now
+            logger.info(
+                "Restart waiting: %s download(s) still running (%ss)",
+                remaining, int(now - waiting_since),
+            )
+        time.sleep(1)
+    logger.info("Restarting the engine now: nothing is downloading")
+    engine_restart.note_restart(STATE_DIR, (_restart_reason[-1] if _restart_reason else "requested"))
+    # Give the log a moment to reach disk, then leave the way the launcher
+    # expects. os._exit skips atexit: no half-closed sockets, no stray threads.
+    try:
+        logging.shutdown()
+    except Exception:  # noqa: BLE001 - never block a restart on logging
+        pass
+    os._exit(engine_restart.RESTART_EXIT_CODE)
+
+
+@app.post("/engine/restart")
+async def engine_restart_endpoint(
+    body: dict | None = None,
+    x_savezone_auth: str | None = Header(default=None),
+):
+    """Restart the engine without a CMD window.
+
+    Answers straight away; the process exits once the download queue is empty,
+    and the launcher brings it back.
+    """
+    require_auth(x_savezone_auth)
+    reason = ""
+    if isinstance(body, dict):
+        reason = str(body.get("reason") or "")
+    return request_engine_restart(reason or "from the popup")
 
 
 def shutdown_active_downloads() -> None:
@@ -3170,11 +3275,14 @@ class NoPlayableAudioError(RuntimeError):
     """yt-dlp read the video but nothing in it can be played as audio."""
 
     def __init__(self, video_id: str, attempts: list, last_error: Exception | None = None,
-                 rolled_back: str | None = None):
+                 rolled_back: str | None = None, formats: list | None = None):
         self.video_id = video_id
         self.attempts = attempts
         self.last_error = last_error
         self.rolled_back = rolled_back
+        # What the last client did list, so the caller can tell "this video has
+        # no audio track" apart from "no client would give us anything".
+        self.formats = formats or []
         detail = "No audio format found for this video"
         if rolled_back:
             detail = f"{detail}. yt-dlp {rolled_back} restored; restart the engine to use it"
@@ -3342,7 +3450,93 @@ def _extract_info_for_stream(video_id: str) -> dict:
                 f"{last_error} (yt-dlp {rolled_back} restored; restart the engine to use it)"
             )
         raise last_error
-    raise NoPlayableAudioError(video_id, attempts, last_error, rolled_back)
+    raise NoPlayableAudioError(
+        video_id, attempts, last_error, rolled_back,
+        formats=(last_info or {}).get("formats") or [],
+    )
+
+
+# /stream answers a code, and "no playable audio" covers three different
+# problems with three different fixes. The engine can tell two of them apart.
+STREAM_NO_AUDIO_DOWNLOADER = "STREAM_NO_AUDIO_DOWNLOADER"
+STREAM_NO_AUDIO_TRACK = "STREAM_NO_AUDIO_TRACK"
+
+_STORYBOARD_EXTS = frozenset({"mhtml", "jpg", "jpeg", "png", "webp", "gif"})
+
+
+def _is_real_media_format(fmt) -> bool:
+    """True for a format that is media, not a storyboard or a manifest stub."""
+    if not isinstance(fmt, dict):
+        return False
+    if str(fmt.get("ext") or "").lower() in _STORYBOARD_EXTS:
+        return False
+    return bool(fmt.get("url") or fmt.get("fragments"))
+
+
+def _says_no_audio_at_all(formats) -> bool:
+    """True when every real format says it carries no audio codec.
+
+    Only a format that states ``acodec: none`` counts. An unknown codec is not
+    evidence either way, so it never turns into "this video has no audio".
+    """
+    real = [fmt for fmt in formats or [] if _is_real_media_format(fmt)]
+    if not real:
+        return False
+    return all(str(fmt.get("acodec") or "").lower() == "none" for fmt in real)
+
+
+def downloader_behind() -> str | None:
+    """Why the running engine's downloader may be the cause, or None.
+
+    A newer yt-dlp that is installed but not running is the first thing to
+    rule out when YouTube stops handing over playable formats: the running
+    process keeps the copy it imported at start.
+    """
+    try:
+        state = engine_updates.state_summary()
+    except Exception:  # noqa: BLE001 - advice only, never a failure here
+        state = {}
+    if state.get("pending_restart"):
+        return "a newer downloader is installed and the engine has not restarted"
+    age = ytdlp_age_days(getattr(yt_dlp.version, "__version__", ""))
+    if age is not None and age > YTDLP_STALE_AFTER_DAYS:
+        return f"the downloader in the running engine is {age} days old"
+    return None
+
+
+def stream_no_audio_code(
+    *, formats=None, last_error=None, rolled_back=None
+) -> str:
+    """Which "no playable audio" this is, as a code the page can act on.
+
+    Order matters: a reason yt-dlp gave that the page already has words for
+    wins (sign-in, rate limit, stale page); then direct evidence about the
+    video; then the downloader; then the honest "we do not know".
+    """
+    if rolled_back:
+        return STREAM_NO_AUDIO_DOWNLOADER
+    if last_error is not None:
+        known = classify_engine_error(str(last_error))
+        if known and re.fullmatch(r"[A-Z][A-Z_]+", str(known)):
+            return known
+    if _says_no_audio_at_all(formats):
+        return STREAM_NO_AUDIO_TRACK
+    if downloader_behind():
+        return STREAM_NO_AUDIO_DOWNLOADER
+    return STREAM_NO_AUDIO
+
+
+def log_stream_failure(video_id: str, code: str, attempts=None, last_error=None) -> None:
+    """One line he can copy: the code, what each client said, and yt-dlp's own words.
+
+    The engine's stdout/stderr is engine.log on Windows, so this is the line to
+    ask for when the card is not enough.
+    """
+    tried = "; ".join(str(item)[:120] for item in (attempts or [])[-4:]) or "none"
+    detail = str(last_error)[:300] if last_error is not None else "no error"
+    logging.getLogger("uvicorn.error").warning(
+        "%s for %s | clients: %s | yt-dlp: %s", code, video_id, tried, detail
+    )
 
 
 def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
@@ -3417,18 +3611,18 @@ def get_stream(
         try:
             info = _extract_info_for_stream(video_id)
         except NoPlayableAudioError as exc:
-            logging.getLogger("uvicorn.error").warning(
-                "No playable audio for %s: %s", video_id, exc
+            # Which of the three problems this is, and the line to ask him for.
+            code = stream_no_audio_code(
+                formats=exc.formats, last_error=exc.last_error,
+                rolled_back=exc.rolled_back,
             )
-            # Keep the underlying reason when it is one the page knows (a stale
-            # player has its own recovery); otherwise say nothing was playable.
-            reason = public_download_error(exc.last_error) if exc.last_error else None
-            if not re.fullmatch(r"[A-Z][A-Z_]+", str(reason or "")):
-                reason = STREAM_NO_AUDIO
-            raise HTTPException(status_code=400, detail=reason) from exc
+            log_stream_failure(video_id, code, exc.attempts, exc.last_error)
+            raise HTTPException(status_code=400, detail=code) from exc
         chosen, ordered_formats = select_audio_format(info, format_id, audio_lang)
         if not chosen:
-            raise HTTPException(status_code=400, detail=STREAM_NO_AUDIO)
+            code = stream_no_audio_code(formats=info.get("formats"))
+            log_stream_failure(video_id, code)
+            raise HTTPException(status_code=400, detail=code)
 
         entry = {
             "url": chosen["url"],

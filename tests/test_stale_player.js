@@ -66,7 +66,19 @@ ok(/case 'STREAM_NO_AUDIO'/.test(popupSrc), 'the popup maps that code too');
 ok(/case 'INVALID_VIDEO_ID'/.test(popupSrc), 'and the id code');
 const serverSrc = fs.readFileSync(path.join(root, 'server.py'), 'utf8');
 ok(/detail=INVALID_VIDEO_ID/.test(serverSrc), 'the engine answers the id failure with a code');
-ok(/detail=STREAM_NO_AUDIO/.test(serverSrc), 'and the no-audio failure with a code');
+ok(/detail=code/.test(serverSrc) && /STREAM_NO_AUDIO_TRACK/.test(serverSrc), 'and the no-audio failure with a code');
 ok(/reason = f"\{STREAM_FAILED\}: \{reason\}"/.test(serverSrc), 'an unclassifiable stream failure still gets a code');
+
+// 9. "No playable audio" names the cause it can prove, and the panel says it.
+ok(/STREAM_NO_AUDIO_DOWNLOADER:\s*\{/.test(contentSrc), 'an outdated downloader has its own card');
+ok(/STREAM_NO_AUDIO_TRACK:\s*\{/.test(contentSrc), 'a video with no audio track has its own card');
+ok(/STOP_SaveZone\.cmd/.test(contentSrc), 'the downloader card says how to restart the engine');
+ok(/case 'STREAM_NO_AUDIO_DOWNLOADER'/.test(popupSrc), 'the popup maps the downloader code');
+ok(/case 'STREAM_NO_AUDIO_TRACK'/.test(popupSrc), 'and the no-audio-track code');
+ok(/function showPlayerFailure\(/.test(contentSrc), 'the player panel has a failure state');
+ok(/showPlayerFailure\(lastUserFacingError\)/.test(contentSrc), 'every failure state updates the panel');
+ok(/STREAM_NO_AUDIO_DOWNLOADER/.test(serverSrc) && /STREAM_NO_AUDIO_TRACK/.test(serverSrc),
+   'the engine can tell the two causes apart');
+ok(/def log_stream_failure\(/.test(serverSrc), 'and logs the underlying yt-dlp reason');
 
 console.log(`raw detail audit: ${pass} checks passed`);

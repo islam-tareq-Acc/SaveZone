@@ -263,6 +263,8 @@ function translateEngineError(text) {
     case 'NO_FFMPEG': return szT('err_no_ffmpeg');
     case 'RATE_LIMITED': return szT('err_rate_limited');
     case 'PAGE_STALE': return szT('err_page_stale');
+    case 'STREAM_NO_AUDIO_DOWNLOADER': return szT('err_stream_no_audio_downloader');
+    case 'STREAM_NO_AUDIO_TRACK': return szT('err_stream_no_audio_track');
     case 'STREAM_NO_AUDIO': return szT('err_stream_no_audio');
     case 'INVALID_VIDEO_ID': return szT('err_bad_video_id');
     case 'STREAM_FAILED': return szT('err_unknown');
@@ -801,6 +803,7 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((data) => {
       const el = document.getElementById('engineVersionLabel');
       if (data && data.version) window._lastEngineVersion = String(data.version);
+      if (data && data.instance) window._lastEngineInstance = String(data.instance);
       if (data && typeof data.ffmpeg_ok === 'boolean') window._lastFfmpegOk = data.ffmpeg_ok;
       if (el && data && data.version) {
         // <bdi> keeps the Latin version run in order inside the Arabic line.
@@ -809,14 +812,19 @@ document.addEventListener('DOMContentLoaded', () => {
         bdi.textContent = String(data.version)
           + (data.ytdlp_version ? ' · yt-dlp ' + String(data.ytdlp_version) : '');
         const update = data.ytdlp_update || {};
-        if (update.pending_restart) {
+        if (update.pending_restart || data.restart_pending) {
           // The engine installs a newer downloader in the background; it only
-          // takes effect on the next start, and a silent version change is
-          // exactly the kind of thing that looks like a bug later.
-          const pending = document.createElement('bdi');
-          pending.textContent = ' · ' + szT('engine_restart_needed');
-          pending.style.color = '#2f7d32';
-          el.appendChild(pending);
+          // takes effect in a new process. Nobody should have to find a CMD
+          // window for that, so the note is a button: it asks the engine to
+          // restart itself and the launcher brings it straight back.
+          const restartBtn = document.createElement('button');
+          restartBtn.id = 'engineRestartBtn';
+          restartBtn.type = 'button';
+          restartBtn.textContent = ' · ' + szT('engine_restart_btn');
+          restartBtn.style.cssText = 'background:none;border:1px solid #2f7d32;color:#2f7d32;'
+            + 'border-radius:6px;padding:1px 6px;font-size:9px;cursor:pointer;margin-inline-start:4px;';
+          restartBtn.addEventListener('click', () => restartEngine(restartBtn));
+          el.appendChild(restartBtn);
         } else if (data.ytdlp_stale) {
           // The downloader behind the engine is what YouTube breaks first, and
           // an old one fails silently. Say it where the version is shown.
@@ -832,6 +840,48 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     })
     .catch(() => { });
+
+  // Ask the engine to restart itself, then wait for the new process to answer.
+  // The engine finishes any download first, so this can take a while: say so
+  // instead of leaving a dead-looking footer.
+  async function restartEngine(button) {
+    const before = window._lastEngineInstance || '';
+    button.disabled = true;
+    button.textContent = ' · ' + szT('engine_restarting');
+    button.style.borderColor = 'var(--text-muted)';
+    button.style.color = 'var(--text-muted)';
+    try {
+      await apiFetch('/engine/restart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'from the footer button' })
+      });
+    } catch (e) {
+      debugLog(e);
+    }
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const res = await apiFetch('/ping');
+        if (!res || !res.ok) continue;
+        const ping = await res.json();
+        const update = ping.ytdlp_update || {};
+        const instance = String(ping.instance || '');
+        const changed = instance && before && instance !== before;
+        if (changed && !update.pending_restart && !ping.restart_pending) {
+          window._lastEngineInstance = instance;
+          button.textContent = ' · ' + szT('engine_restart_done');
+          button.style.borderColor = 'var(--accent-success)';
+          button.style.color = 'var(--accent-success)';
+          setTimeout(() => { button.remove(); }, 4000);
+          return;
+        }
+      } catch (e) { /* the engine is down while it restarts */ }
+    }
+    button.disabled = false;
+    button.textContent = ' · ' + szT('engine_restart_btn');
+  }
 
   // ── Theme Toggle ─────────────────────────────────────────────────────────
   const themeToggleBtn = document.getElementById('themeToggleBtn');

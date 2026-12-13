@@ -800,6 +800,26 @@ let preferredAudioLang = null;
 
   function setUserFacingErrorState(error) {
     lastUserFacingError = error ? { ...error } : null;
+    if (lastUserFacingError) showPlayerFailure(lastUserFacingError);
+  }
+
+  // The player panel is already on screen when a stream fails. Left alone it
+  // keeps saying "No track loaded / Waiting...", which reads as a hang. Put
+  // the reason where he is looking, and leave the page card to cover the case
+  // where the panel is closed.
+  function showPlayerFailure(failure) {
+    if (!failure) return;
+    const container = document.getElementById('yt-audio-player-container');
+    if (!container || container.style.display === 'none') return;
+    const title = container.querySelector('.ytap-track-title');
+    const artist = container.querySelector('.ytap-track-artist');
+    if (title) title.textContent = failure.title || 'Audio mode could not start';
+    if (artist) {
+      // The artist line is one ellipsised row for a normal track; a failure
+      // hint has to be readable in full, so it wraps for the length of it.
+      artist.style.whiteSpace = 'normal';
+      artist.textContent = failure.hint || failure.message || 'Press Try Again, or switch back to the video.';
+    }
   }
 
   // The engine answers failures with a code or a plain sentence. This is the
@@ -862,6 +882,16 @@ let preferredAudioLang = null;
       message: 'This tab is still running the previous copy of SaveZone, so it can no longer talk to the browser.',
       hint: 'Reloading the page reconnects it. Nothing is wrong with the engine.',
       action: 'reload'
+    },
+    STREAM_NO_AUDIO_DOWNLOADER: {
+      title: 'SaveZone is running an older downloader',
+      message: 'The engine keeps the copy of its YouTube downloader it started with. A newer one is installed but this process is still on the old one, which is what usually makes every audio format look blocked.',
+      hint: 'Restart the engine: run STOP_SaveZone.cmd, then START_SaveZone.cmd, then reload this page.'
+    },
+    STREAM_NO_AUDIO_TRACK: {
+      title: 'This video has no audio track',
+      message: "YouTube listed this video's formats and every one of them is video only, so there is nothing to play in audio mode.",
+      hint: 'Watch it in the normal player.'
     },
     STREAM_NO_AUDIO: {
       title: 'No audio SaveZone can play',
@@ -2752,6 +2782,7 @@ let preferredAudioLang = null;
             lastUserFacingError.message = described.message;
             lastUserFacingError.hint = described.hint;
             if (described.action) lastUserFacingError.action = described.action;
+            showPlayerFailure(lastUserFacingError);
           }
           return null;
         }
@@ -3877,7 +3908,10 @@ let preferredAudioLang = null;
     const durationEl = document.querySelector('.ytap-time-total');
 
     if (compactTitle) compactTitle.textContent = trackInfo.title;
-    if (artistEl) artistEl.textContent = trackInfo.artist || 'YouTube';
+    if (artistEl) {
+      artistEl.style.whiteSpace = '';
+      artistEl.textContent = trackInfo.artist || 'YouTube';
+    }
     if (durationEl) {
       durationEl.textContent = formatTimeShort(trackInfo.duration);
     }

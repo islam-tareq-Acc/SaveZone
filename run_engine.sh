@@ -248,6 +248,39 @@ start_server() {
         access_log_flag="--access-log"
     fi
     
+    # A restarted engine can still be closing its socket when the new one
+    # starts. Failing on the first bind turns a planned restart into a dead
+    # engine, so wait for the port and retry the start itself.
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        if port_in_use "$SERVER_PORT"; then
+            log_warn "Port ${SERVER_PORT} still held; waiting for it to be released (attempt ${attempt})"
+            sleep 2
+            continue
+        fi
+        if start_server_once; then
+            return 0
+        fi
+        log_warn "Server exited right after starting (attempt ${attempt})"
+        sleep 2
+    done
+    SERVER_PID=0
+    rm -f "$PID_FILE"
+    log_error "Server would not stay up on port ${SERVER_PORT}"
+    return 1
+}
+
+start_server_once() {
+    local start_time
+    start_time=$(date +%s)
+
+    cd "$PROJECT_DIR"
+
+    local access_log_flag="--no-access-log"
+    if [[ "${ACCESS_LOG:-0}" == "1" ]]; then
+        access_log_flag="--access-log"
+    fi
+
     if [[ -x "$PROJECT_DIR/.venv/bin/python" ]]; then
         "$PROJECT_DIR/.venv/bin/python" -m uvicorn server:app \
             --host "$SERVER_HOST" \
@@ -381,10 +414,31 @@ clear_alert() {
 
 # ── Restart Logic ──────────────────────────────────────────────────────────────
 
+# The engine drops this marker just before it exits with the restart code, so
+# the wrapper can tell "it asked to come back on a new downloader" apart from
+# "it crashed". A planned restart gets no backoff and does not count against
+# the hourly limit.
+restart_marker() {
+    # Ask Python where the engine writes it: the launcher and the engine must
+    # agree on one path, and platform_paths owns that answer.
+    "$PYTHON_BIN" -c "import sys; sys.path.insert(0, '$PROJECT_DIR'); import engine_restart, platform_paths; print(engine_restart.marker_path(platform_paths.state_dir()))" 2>/dev/null \
+        || echo "$PROJECT_DIR/engine.restart"
+}
+
 restart_server() {
     local reason="${1:-health_check_failed}"
-    
-    (( RESTART_COUNT++ ))
+    local marker
+    marker=$(restart_marker)
+    local planned=""
+    if [[ -f "$marker" ]]; then
+        planned=$(cat "$marker" 2>/dev/null)
+        rm -f "$marker"
+        reason="self_restart: ${planned:-requested}"
+        RESTART_DELAY=1
+        log_info "Engine asked to restart itself ($reason); no backoff, not counted as a failure"
+    else
+        (( RESTART_COUNT++ ))
+    fi
     
     local timestamp
     timestamp=$(date '+%Y-%m-%d %H:%M:%S')
@@ -422,14 +476,36 @@ main_loop() {
     log_info "Entering health monitoring loop..."
     
     while $SHOULD_RUN; do
-        sleep "$HEALTH_CHECK_INTERVAL"
+        # Tick every second and look for a dead child on each tick: a planned
+        # restart should come back in about a second, not after a full health
+        # interval. The health probe itself still runs on its own interval.
+        local waited=0
+        while (( waited < HEALTH_CHECK_INTERVAL )); do
+            sleep 1
+            (( waited++ ))
+            if (( SERVER_PID > 0 )) && ! kill -0 "$SERVER_PID" 2>/dev/null; then
+                break
+            fi
+        done
         
         if ! $SHOULD_RUN; then break; fi
         
-        if (( SERVER_PID > 0 )) && ! kill -0 "$SERVER_PID" 2>/dev/null; then
-            log_warn "Server process died unexpectedly"
+        if (( SERVER_PID == 0 )); then
+            log_warn "No server process is running; starting one"
             RESTART_DELAY=$INITIAL_RESTART_DELAY
-            restart_server "process_died"
+            restart_server "no_process"
+            continue
+        fi
+        
+        if (( SERVER_PID > 0 )) && ! kill -0 "$SERVER_PID" 2>/dev/null; then
+            if [[ -f "$(restart_marker)" ]]; then
+                # Planned: the engine finished an update and wants a new process.
+                restart_server "self_restart"
+            else
+                log_warn "Server process died unexpectedly"
+                RESTART_DELAY=$INITIAL_RESTART_DELAY
+                restart_server "process_died"
+            fi
             continue
         fi
         

@@ -412,9 +412,25 @@ def test_stream_says_when_nothing_is_playable(env, client, monkeypatch):
         raise server.NoPlayableAudioError(video_id, attempts=[], last_error=None)
 
     monkeypatch.setattr(server, "_extract_info_for_stream", boom)
+    monkeypatch.setattr(server, "downloader_behind", lambda: None)
     res = client.get("/stream/aqz-KE-bpKQ", headers=AUTH)
     assert res.status_code == 400
     assert res.json()["detail"] == "STREAM_NO_AUDIO"
+
+
+def test_stream_blames_the_downloader_when_an_update_is_waiting(env, client, monkeypatch):
+    """His footer case: the update is installed, the running engine is old."""
+    def boom(video_id):
+        raise server.NoPlayableAudioError(video_id, attempts=[], last_error=None)
+
+    monkeypatch.setattr(server, "_extract_info_for_stream", boom)
+    monkeypatch.setattr(
+        server, "downloader_behind",
+        lambda: "a newer downloader is installed and the engine has not restarted",
+    )
+    res = client.get("/stream/aqz-KE-bpKQ", headers=AUTH)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "STREAM_NO_AUDIO_DOWNLOADER"
 
 
 def test_stream_keeps_its_reason_codes(env, client, monkeypatch):
