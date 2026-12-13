@@ -401,7 +401,11 @@ def note_extraction_failure(video_id: str = "") -> str | None:
         "current": previous,
         "previous": None,
         "updated_at": now,
-        "pending_restart": True,
+        # Nothing is left to finish: the update never took effect in this
+        # process, and the files are back to the version it is running. A
+        # True here made the popup say "restart to finish the update" about
+        # an update that was undone, until the next engine start cleared it.
+        "pending_restart": False,
         "last_result": "rolled_back",
     })
     history = list(state.get("history") or [])

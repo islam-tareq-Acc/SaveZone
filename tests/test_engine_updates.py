@@ -318,3 +318,65 @@ def test_nothing_to_clear_when_no_update_is_pending(monkeypatch, settings):
     engine_updates.write_state({"current": "2026.12.6", "pending_restart": False})
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
     assert engine_updates.clear_pending_restart_on_start() is False
+
+
+# ── the footer, seen from the popup's side (a real engine start) ──────────
+
+
+def test_the_footer_stops_saying_restart_after_a_real_engine_start(
+    monkeypatch, settings, tmp_path
+):
+    """State on disk → engine start → /ping. This is the whole path the popup
+    reads its footer from, not just the function underneath it."""
+    monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
+    engine_updates.write_state({
+        "current": "2026.12.6", "previous": "2026.10.26",
+        "pending_restart": True, "last_result": "updated",
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
+
+    with TestClient(server.app) as c:          # runs the lifespan
+        body = c.get("/ping").json()
+
+    assert body["ytdlp_update"]["pending_restart"] is False
+    assert read_state(settings)["pending_restart"] is False
+
+
+def test_the_footer_stays_while_the_engine_is_still_the_old_version(
+    monkeypatch, settings, tmp_path
+):
+    """An engine process started before the update finished: the files say the
+    new version, this process is running the old one, so the note is true."""
+    monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
+    engine_updates.write_state({
+        "current": "2026.12.6", "previous": "2026.10.26",
+        "pending_restart": True, "last_result": "updated",
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
+
+    with TestClient(server.app) as c:
+        body = c.get("/ping").json()
+
+    assert body["ytdlp_update"]["pending_restart"] is True
+    assert read_state(settings)["pending_restart"] is True
+
+
+def test_a_rollback_does_not_leave_the_footer_asking_for_a_restart(
+    monkeypatch, settings
+):
+    now = engine_updates.time.time()
+    engine_updates.write_state({
+        "current": "2026.12.6", "previous": "2026.10.26", "updated_at": now,
+        "last_result": "updated", "pending_restart": True,
+    })
+    monkeypatch.setattr(engine_updates, "restore_backup", lambda v=None: v)
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: True)
+
+    engine_updates.note_extraction_failure("dQw4w9WgXcQ")
+    state = read_state(settings)
+    assert state["last_result"] == "rolled_back"
+    assert state["pending_restart"] is False, (
+        "the running version is the restored one: nothing is left to finish"
+    )
