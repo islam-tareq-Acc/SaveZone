@@ -113,6 +113,9 @@ let preferredAudioLang = null;
 
   let activeSession = null;
   let loadingVideoId = null;
+  // Set by the refresh button: the next stream request asks the engine for a
+  // fresh resolve (refresh=1) instead of a cached URL.
+  let freshResolveRequested = false;
   let lastUserFacingError = null;
   let audioPlayInitiated = false;
   let navigationRequestToken = 0;
@@ -853,9 +856,14 @@ let preferredAudioLang = null;
       hint: 'Watch it in the normal player.'
     },
     LIVE_STREAM: {
-      title: 'This is a live stream',
-      message: 'SaveZone can only play a live stream while it is running.',
-      hint: 'Try again once it has ended, or watch it live.'
+      title: 'This is a live broadcast',
+      message: 'This build cannot save a broadcast while it is running. Once it has finished and YouTube has published the recording, it plays like any other video.',
+      hint: 'Try again after the broadcast ends, or watch it live.'
+    },
+    PRIVATE_PLAYLIST: {
+      title: 'This playlist is private',
+      message: 'YouTube will not hand over a private playlist, even with a signed-in session.',
+      hint: 'Watch it in the normal player, or open a public playlist.'
     },
     NO_MEDIA: {
       title: 'This page has no audio SaveZone can read',
@@ -1884,15 +1892,22 @@ let preferredAudioLang = null;
     }, 300);
   }
 
-  function doHandleNewVideo() {
-    if (!isVideoPage()) return;
+  function doHandleNewVideo() {    if (!isVideoPage()) return;
     syncNativeButtonState();
 
     const newVideoId = getVideoId();
     if (!newVideoId) return;
     if (newVideoId === loadingVideoId) {
-      ensureNativeButtons(buttonInjectionRequestId);
-      return;
+      const inFlight = activeSession?.streamRequestState === SESSION_STREAM_STATE.IN_FLIGHT;
+      if (inFlight) {
+        ensureNativeButtons(buttonInjectionRequestId);
+        return;
+      }
+      // The earlier attempt for this video ended (failed, aborted or was
+      // replaced) but left loadingVideoId set. Refusing here is what made a
+      // video that failed once impossible to open again; clear it and retry.
+      debugLog(`[SaveZone] retrying ${newVideoId}: loadingVideoId was stale`);
+      loadingVideoId = null;
     }
     // If we're already loading/loaded this video (currentVideoId set, loadingVideoId cleared),
     // just ensure buttons and return. Don't invalidate the session.
@@ -1927,6 +1942,45 @@ let preferredAudioLang = null;
     ensureNativeButtons(buttonInjectionRequestId);
     const result = processCurrentVideo(true, newVideoId);
     debugLog(`[SaveZone:DEBUG] processCurrentVideo returned: ${result}`);
+  }
+
+  // The refresh button, for real: re-read the video in front of him and
+  // resolve it again from scratch. A redraw is not enough, because a failed
+  // load can leave this page holding a dead id, a dead session and a dead
+  // stream URL, and the engine may still have the old resolve cached.
+  async function refreshCurrentVideo(reason = 'manual') {
+    const videoId = getVideoId();
+    if (!videoId) return false;
+    debugLog(`[SaveZone] refresh(${reason}) for ${videoId}`);
+    // An explicit refresh means "do it now". Re-read the switch instead of
+    // trusting the flag in memory: a stray broadcast or a per-tab override can
+    // leave it false, and then every resolve returns before it asks the
+    // engine, which is exactly how a refresh used to do nothing.
+    // A refresh is the user asking for audio on this tab, whatever the global
+    // switch says and whatever a previous navigation left behind. The toggle
+    // sets a per-tab override; a navigation can drop it, and then the refresh
+    // used to return before it asked the engine for anything.
+    isEnabled = true;
+    isEnabledResolved = true;
+    try { sessionStorage.setItem('ytap_enabled', 'true'); } catch (e) { /* storage may be blocked */ }
+    if (navDebounceTimer) { clearTimeout(navDebounceTimer); navDebounceTimer = null; }
+    invalidateNavigationRequest();
+    streamRetryCount = 0;
+    reconnectAttempts = 0;
+    currentVideoId = null;
+    currentAudioInfo = null;
+    loadingVideoId = null;
+    clearPendingButtonRetry();
+    if (audioElement) {
+      pauseMedia(audioElement, 'refresh');
+    }
+    cleanupNavigationArtifacts();
+    // Ask the engine for a fresh resolve, not the URL it cached earlier.
+    freshResolveRequested = true;
+    createSession(videoId, SESSION_TRIGGER.MANUAL_RETRY);
+    updateSessionStatus(SESSION_STATUS.LOADING_STREAM);
+    ensureNativeButtons(buttonInjectionRequestId);
+    return processCurrentVideo(true, videoId);
   }
 
   // Listen for YouTube's navigation completion events
@@ -2689,6 +2743,12 @@ let preferredAudioLang = null;
       const params = [];
       if (formatId) params.push(`format_id=${encodeURIComponent(formatId)}`);
       if (audioLang) params.push(`audio_lang=${encodeURIComponent(audioLang)}`);
+      if (freshResolveRequested) {
+        // The refresh button: do not let a URL the engine resolved before the
+        // failure answer for the video in front of him now.
+        freshResolveRequested = false;
+        params.push('refresh=1');
+      }
       if (params.length) fetchUrl += `?${params.join('&')}`;
 
       debugLog('[SaveZone] Fetching stream URL for:', videoId);
@@ -2740,7 +2800,13 @@ let preferredAudioLang = null;
         }
         if (!response.ok) {
           const failureCode = engineFailureCode(failureText);
-          console.warn(`SaveZone engine answered ${failureStatus} for /stream (${failureCode || 'no code'})`);
+          // The console and the popup's Errors page read this line, so it ends
+          // in the same words the card uses: a bare code there is the same
+          // defect as a bare "rolled_back" in Diagnostics.
+          const failureWords = failureCode && ENGINE_FAILURE_TEXT[failureCode]
+            ? `: ${ENGINE_FAILURE_TEXT[failureCode].title}`
+            : '';
+          console.warn(`SaveZone engine answered ${failureStatus} for /stream (${failureCode || 'no code'})${failureWords}`);
           if (failureCode) debugLog('[SaveZone] Engine detail:', failureCode);
           const formatFailure = !!(PS && PS.isFormatErrorDetail(failureText));
           if (formatFailure) {
@@ -3615,18 +3681,12 @@ let preferredAudioLang = null;
       refreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         refreshBtn.classList.add('ytap-spin');
-        setTimeout(() => refreshBtn.classList.remove('ytap-spin'), 800);
+        const done = () => refreshBtn.classList.remove('ytap-spin');
         const videoId = getVideoId();
-        if (!videoId) { showPlayerFeedback('No video'); return; }
-        if (videoId !== currentVideoId && videoId !== loadingVideoId) {
-          // Player is stale relative to the page: pick up the current video.
-          doHandleNewVideo();
-        } else if (currentAudioInfo) {
-          // Same video already loaded: redraw the player state only.
-          updatePlayerUI(currentAudioInfo);
-          syncPlaybackSpeedControls();
-        }
-        showPlayerFeedback('Refreshed');
+        if (!videoId) { done(); showPlayerFeedback('No video'); return; }
+        refreshCurrentVideo('manual-refresh')
+          .then((ok) => { done(); showPlayerFeedback(ok === false ? 'No video' : 'Refreshed'); })
+          .catch(() => { done(); showPlayerFeedback('Still failing'); });
       });
     }
 
@@ -4186,9 +4246,24 @@ let preferredAudioLang = null;
       return;
     }
     if (!isEnabled) {
-      debugLog('[SaveZone:DEBUG] processCurrentVideo: isEnabled=false, returning');
-      setIsLoading(false);
-      return;
+      // The flag in memory can be stale: a stray GLOBAL_STATE_CHANGED, a
+      // per-tab override left behind, or a storage write that landed after the
+      // page read it. Refusing here is what made a video "refuse to work"
+      // while the switch was actually on, so ask storage once before giving up.
+      let stillDisabled = true;
+      try {
+        const prefs = await safeStorageGetAsync(['extensionEnabled']);
+        if (prefs && prefs.extensionEnabled === true) {
+          isEnabled = true;
+          stillDisabled = false;
+        }
+      } catch (e) { /* treat as disabled */ }
+      if (stillDisabled) {
+        debugLog('[SaveZone:DEBUG] processCurrentVideo: isEnabled=false, returning');
+        setIsLoading(false);
+        return;
+      }
+      debugLog('[SaveZone:DEBUG] processCurrentVideo: isEnabled was stale, continuing');
     }
 
     const videoId = explicitVideoId || getVideoId();
@@ -4291,18 +4366,35 @@ let preferredAudioLang = null;
     const formatId = prefs.preferredFormatId || null;
     const audioLang = prefs.preferredAudioLang || null;
 
+    // The storage read above awaits, and a YouTube navigation (or leaving audio
+    // mode) releases the session while it runs. Reading through the global
+    // afterwards threw "Cannot read properties of null (reading
+    // 'requestController')" into the page console and dropped the request, so
+    // this block holds the session it belongs to and stops when it is gone.
+    const requestSession = activeSession;
+    if (!requestSession) {
+      debugLog('[SaveZone:DEBUG] Session released before the stream request; nothing to do');
+      return;
+    }
+    // State changes belong to this session only. A newer session for another
+    // video owns the global by now, and writing to it is how one tab's failure
+    // showed up in the other.
+    const setThisSessionStreamState = (state) => {
+      if (activeSession === requestSession) setSessionStreamState(state);
+    };
+
     debugLog(`[SaveZone:DEBUG] Creating AbortController for session ${initialSessionId}, token=${token}`);
-    activeSession.requestController = new AbortController();
-    setSessionStreamState(SESSION_STREAM_STATE.IN_FLIGHT);
+    requestSession.requestController = new AbortController();
+    setThisSessionStreamState(SESSION_STREAM_STATE.IN_FLIGHT);
     debugLog(`[SaveZone:Stream:${token}] Request start | videoId=${videoId} | formatId=${formatId || 'auto'}`);
     let streamData = null;
     try {
       debugLog(`[SaveZone:DEBUG] Awaiting fetchStreamUrl for session ${initialSessionId}`);
-      streamData = await fetchStreamUrl(videoId, formatId, activeSession.requestController, audioLang);
+      streamData = await fetchStreamUrl(videoId, formatId, requestSession.requestController, audioLang);
       debugLog(`[SaveZone:DEBUG] fetchStreamUrl resolved, streamData=${streamData ? 'exists' : 'null'}`);
     } catch (error) {
       console.error(`[SaveZone:Stream:${token}] Request failed | videoId=${videoId} | error=${error.message}`);
-      setSessionStreamState(SESSION_STREAM_STATE.FAILED);
+      setThisSessionStreamState(SESSION_STREAM_STATE.FAILED);
       if (isCurrentNavigation(token, videoId, initialSessionId)) {
         loadingVideoId = null;
         setIsLoading(false);
@@ -4315,22 +4407,23 @@ let preferredAudioLang = null;
         updateSessionStatus(SESSION_STATUS.ERROR);
         showConnectionError();
       }
-      activeSession.requestController = null;
+      requestSession.requestController = null;
       return;
     }
 
-    debugLog(`[SaveZone:DEBUG] Checking abort state: requestController=${!!activeSession.requestController}, aborted=${activeSession.requestController?.signal.aborted}`);
-    if (activeSession.requestController?.signal.aborted) {
+    const requestAborted = requestSession.requestController?.signal?.aborted === true;
+    debugLog(`[SaveZone:DEBUG] Checking abort state: hasController=${!!requestSession.requestController}, aborted=${requestAborted}`);
+    if (requestAborted) {
       debugLog(`[SaveZone:Stream:${token}] Request aborted | videoId=${videoId}`);
-      setSessionStreamState(SESSION_STREAM_STATE.ABORTED);
+      setThisSessionStreamState(SESSION_STREAM_STATE.ABORTED);
       if (isCurrentNavigation(token, videoId, initialSessionId)) {
         loadingVideoId = null;
         setIsLoading(false);
       }
       return;
     }
-    activeSession.requestController = null;
-    setSessionStreamState(SESSION_STREAM_STATE.RESOLVED);
+    requestSession.requestController = null;
+    setThisSessionStreamState(SESSION_STREAM_STATE.RESOLVED);
     debugLog(`[SaveZone:Stream:${token}] Request resolved | videoId=${videoId}`);
 
     if (!isCurrentNavigation(token, videoId, initialSessionId)) {
@@ -4385,6 +4478,14 @@ let preferredAudioLang = null;
       // YouTube navigates without a reload; the tab URL the popup sees can lag
       // behind. The page itself always knows where it is.
       sendResponse({ url: location.href, title: document.title || '' });
+      return true;
+    } else if (message.type === 'REFRESH_VIDEO') {
+      // The popup's refresh button: re-read this page's video and resolve it
+      // again with fresh data, caches dropped.
+      const videoId = getVideoId();
+      refreshCurrentVideo('popup-refresh')
+        .then((ok) => sendResponse({ refreshed: ok !== false, videoId }))
+        .catch((err) => sendResponse({ refreshed: false, videoId, error: String(err && err.message || err) }));
       return true;
     } else if (message.type === 'PLAY') {
       if (audioElement && audioElement.paused) {

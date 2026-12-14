@@ -45,6 +45,12 @@
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
           </svg>
         </button>
+        <button class="setup-icon-btn" id="diagnosticsBtn" title="Diagnostics">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h4l2-6 3 12 2-6h5" />
+          </svg>
+        </button>
         <button class="setup-icon-btn" id="setupGuideBtn" data-i18n-title="title_setup" title="How to Setup" style="display: none;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -643,6 +649,13 @@
       <span data-i18n="download_av">Download Audio/Video</span>
     </button>
 
+    <div id="diagnosticsPanel" style="display:none; margin:8px 12px; padding:10px; background:var(--bg-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); font-size:11px; color:var(--text-secondary);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>Diagnostics</strong>
+        <button id="diagnosticsReload" title="Reload diagnostics" style="background:none; border:1px solid var(--border-subtle); color:var(--text-secondary); border-radius:var(--radius-sm); padding:2px 6px; cursor:pointer;">&#8635;</button>
+      </div>
+      <div id="diagnosticsBody" style="white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; line-height:1.5;">Open to read.</div>
+    </div>
     <div class="footer-credits">
       <span data-i18n="enhanced_by">Enhanced by</span> Islam Tareq · <a href="https://www.linkedin.com/in/islam-tareq-acc" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/islam-tarek-Acc" target="_blank" rel="noopener">GitHub</a><br>
       <span data-i18n="based_on">Based on SaveZone by</span> <a href="https://linkedin.com/in/abdelrhmanuzaki" target="_blank" rel="noopener">Abdelrahman Zaki</a> (MIT)

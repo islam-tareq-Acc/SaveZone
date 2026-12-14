@@ -43,7 +43,7 @@ def test_an_up_to_date_engine_installs_nothing(monkeypatch, settings):
     calls = []
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
     monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
-    monkeypatch.setattr(engine_updates, "install", lambda *a, **k: calls.append("install") or True)
+    monkeypatch.setattr(engine_updates, "install", lambda *a, **k: calls.append("install") or (True, ""))
 
     result = engine_updates.check_and_update()
     assert result["status"] == "up-to-date"
@@ -55,8 +55,8 @@ def test_a_newer_release_is_installed_and_verified(monkeypatch, settings):
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
     monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
     monkeypatch.setattr(engine_updates, "save_backup", lambda v: settings / "backup")
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: True)
-    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: True)
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
+    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
 
     result = engine_updates.check_and_update()
     assert result == {"status": "updated", "from": "2026.10.26", "to": "2026.12.6"}
@@ -74,8 +74,8 @@ def test_a_release_that_fails_its_check_is_undone(monkeypatch, settings):
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
     monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
     monkeypatch.setattr(engine_updates, "save_backup", lambda v: settings / "backup")
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: True)
-    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: False)
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
+    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (False, "it reports 2026.10.26 instead of 2026.12.6"))
     monkeypatch.setattr(engine_updates, "restore_backup", lambda v=None: restored.append(v) or "2026.10.26")
 
     result = engine_updates.check_and_update()
@@ -84,6 +84,12 @@ def test_a_release_that_fails_its_check_is_undone(monkeypatch, settings):
     state = read_state(settings)
     assert state["pending_restart"] is False
     assert state["last_result"] == "rolled_back"
+    # The popup has to say why, so the reason is kept, not only logged.
+    assert "2026.10.26 instead of 2026.12.6" in state["last_error"]["message"]
+    assert state["last_error"]["stage"] == "verify"
+    summary = engine_updates.state_summary()
+    assert summary["last_error"] == state["last_error"]["message"]
+    assert summary["rolled_back_to"] == "2026.10.26"
 
 
 def test_no_backup_means_no_update(monkeypatch, settings):
@@ -110,7 +116,7 @@ def test_extraction_failure_rolls_back_a_recent_update(monkeypatch, settings):
         "last_result": "updated",
     })
     monkeypatch.setattr(engine_updates, "restore_backup", lambda v=None: v)
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: True)
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
 
     assert engine_updates.note_extraction_failure("dQw4w9WgXcQ") == "2026.10.26"
     state = read_state(settings)
@@ -205,22 +211,22 @@ def test_verify_compares_versions_not_strings(monkeypatch, settings):
     monkeypatch.setattr(
         engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("2026.12.06\n")
     )
-    assert engine_updates.verify("2026.12.6") is True
-    assert engine_updates.verify("2026.12.06") is True
+    assert engine_updates.verify("2026.12.6")[0] is True
+    assert engine_updates.verify("2026.12.06")[0] is True
 
 
 def test_verify_still_rejects_a_different_release(monkeypatch, settings):
     monkeypatch.setattr(
         engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("2026.10.26\n")
     )
-    assert engine_updates.verify("2026.12.6") is False
+    assert engine_updates.verify("2026.12.6")[0] is False
 
 
 def test_verify_rejects_a_failed_import(monkeypatch, settings):
     monkeypatch.setattr(
         engine_updates.subprocess, "run", lambda *a, **k: _FakeRun("", returncode=1)
     )
-    assert engine_updates.verify("2026.12.6") is False
+    assert engine_updates.verify("2026.12.6")[0] is False
 
 
 def _fake_site_packages(tmp_path, package_version="2026.10.26", info_version="2026.10.26"):
@@ -372,7 +378,7 @@ def test_a_rollback_does_not_leave_the_footer_asking_for_a_restart(
         "last_result": "updated", "pending_restart": True,
     })
     monkeypatch.setattr(engine_updates, "restore_backup", lambda v=None: v)
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: True)
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
 
     engine_updates.note_extraction_failure("dQw4w9WgXcQ")
     state = read_state(settings)

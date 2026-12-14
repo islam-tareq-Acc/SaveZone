@@ -5,6 +5,9 @@ function debugLog(...args) {
 }
 
 let currentAudioInfo = null;
+// The URL of the tab the popup was last looking at, so Diagnostics can name the
+// video it is actually working on instead of whatever was cached first.
+let activeTabUrlCache = null;
 let isPlaying = false;
 let displaySavedBytes = 0;
 let displayDuration = 0;
@@ -301,13 +304,9 @@ function awaitLivePageUrl(tabId) {
       settled = true;
       resolve(value || null);
     };
-    try {
-      chrome.tabs.sendMessage(tabId, { type: 'GET_PAGE_URL' }, (response) => {
-        finish(response && response.url);
-      });
-    } catch (e) {
-      finish(null);
-    }
+    szSendToTab({ id: tabId }, { type: 'GET_PAGE_URL' })
+      .then((result) => finish(result && result.ok ? result.response && result.response.url : null))
+      .catch(() => finish(null));
     setTimeout(() => finish(null), 700);
   });
 }
@@ -329,13 +328,88 @@ function safeSend(msg) {
   try { chrome.runtime.sendMessage(msg); } catch (e) { /* context invalidated */ }
 }
 
+// ── One path for every message to a tab ──────────────────────────────────────
+// chrome.tabs.sendMessage reports "Could not establish connection. Receiving
+// end does not exist." whenever the content script is not in that tab, and an
+// unread chrome.runtime.lastError turns into the red line he saw on popup.html.
+// Every send goes through here: the error is always read, a page we should be
+// active on gets the content script injected once and a retry, and a page we
+// never inject into is never messaged at all.
+const SZ_CONTENT_SCRIPTS = ['remote_audio.js', 'player_support.js', 'content.js'];
+const szTabInjectionState = new Map(); // tabId -> 'injected' | 'failed' | 'unsupported'
+
+function szTabIsInjectable(url) {
+  const value = String(url || '');
+  if (!/^https?:\/\//i.test(value)) return false;           // chrome://, about:, file:
+  if (/^https?:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i.test(value)) return false;
+  return true;
+}
+
+async function szEnsureContentScript(tab) {
+  if (!tab || tab.id == null || !szTabIsInjectable(tab.url)) {
+    if (tab && tab.id != null) szTabInjectionState.set(tab.id, 'unsupported');
+    return false;
+  }
+  if (szTabInjectionState.get(tab.id) === 'injected') return true;
+  if (!chrome.scripting || !chrome.scripting.executeScript) return false;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: SZ_CONTENT_SCRIPTS });
+    szTabInjectionState.set(tab.id, 'injected');
+    return true;
+  } catch (e) {
+    szTabInjectionState.set(tab.id, 'failed');
+    return false;
+  }
+}
+
+function szSendToTab(tab, message, { retryInjection = true } = {}) {
+  return new Promise((resolve) => {
+    if (!tab || tab.id == null) { resolve({ ok: false, reason: 'no_tab' }); return; }
+    if (!szTabIsInjectable(tab.url)) { resolve({ ok: false, reason: 'unsupported_page' }); return; }
+    let settled = false;
+    let timer = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+    // A tab that never answers must not freeze the popup: the callback may
+    // never come back at all when the content script is gone mid-call.
+    timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), 3000);
+    const deliver = (retryAllowed) => {
+      try {
+        const pending = chrome.tabs.sendMessage(tab.id, message, async (response) => {
+          const err = chrome.runtime.lastError;  // read it, always
+          if (!err) { szTabInjectionState.set(tab.id, 'injected'); finish({ ok: true, response }); return; }
+          const missing = /Receiving end does not exist|Could not establish connection/i.test(err.message || '');
+          if (retryAllowed && missing) {
+            const injected = await szEnsureContentScript(tab);
+            if (!injected) { finish({ ok: false, reason: 'no_receiver', error: err.message }); return; }
+            deliver(false);
+            return;
+          }
+          finish({ ok: false, reason: 'no_receiver', error: err.message });
+        });
+        // Chrome returns a promise as well as calling back; when the receiver
+        // is gone it rejects, and an unhandled rejection is the same noise in
+        // a different shape. The callback above already reports the failure.
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch (e) {
+        finish({ ok: false, reason: 'send_failed', error: String((e && e.message) || e) });
+      }
+    };
+    deliver(retryInjection);
+  });
+}
+
 // Transport commands go to the playing tab, not the tab the popup happens to
 // be open on: opened on another site there is no content script to talk to, and
 // the background knows which tab is actually playing.
 async function sendToPlayer(msg) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.url?.includes('youtube.com')) {
-    chrome.tabs.sendMessage(tab.id, msg).catch(() => { });
+    await szSendToTab(tab, msg);
     return;
   }
   chrome.runtime.sendMessage({ type: 'PLAYER_COMMAND', payload: msg }).catch(() => { });
@@ -348,7 +422,7 @@ async function sendToActiveTab(msg) {
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.url?.includes('youtube.com')) {
-    chrome.tabs.sendMessage(tab.id, msg).catch(() => { });
+    await szSendToTab(tab, msg);
   }
 }
 
@@ -1710,11 +1784,13 @@ document.addEventListener('DOMContentLoaded', () => {
   function refreshPopupState(showFeedback) {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const activeTab = tabs[0];
+      activeTabUrlCache = activeTab?.url || null;
       const isYouTube = activeTab?.url?.includes('youtube.com');
 
       if (activeTab && isYouTube) {
-        chrome.tabs.sendMessage(activeTab.id, { type: 'GET_STATUS' }, (response) => {
-          if (chrome.runtime.lastError || !response) {
+        szSendToTab(activeTab, { type: 'GET_STATUS' }).then((result) => {
+          const response = result.ok ? result.response : null;
+          if (!result.ok || !response) {
             fetchBackgroundSession();
           } else {
             currentAudioInfo = response.audioUrl ? response : null;
@@ -1752,11 +1828,166 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const refreshPopupBtn = document.getElementById('refreshPopupBtn');
+
+  // A refresh has to throw away what the last attempt cached, or it only
+  // redraws the same failure: the format list kept for this video, the page's
+  // resolved stream, and the engine's cached URL for it.
+  async function clearFormatsCacheFor(videoId) {
+    if (!videoId) return;
+    try {
+      const all = await chrome.storage.local.get(null);
+      const keys = Object.keys(all).filter(
+        (k) => k.startsWith('yt_formats_') && k.endsWith(`_${videoId}`)
+      );
+      if (keys.length) await chrome.storage.local.remove(keys);
+    } catch (e) { /* best effort */ }
+  }
+
   if (refreshPopupBtn) {
-    refreshPopupBtn.addEventListener('click', () => {
+    refreshPopupBtn.addEventListener('click', async () => {
       refreshPopupBtn.classList.add('spinning');
+      try {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tab = tabs[0];
+        const videoId = extractVideoIdPopup(tab?.url);
+        await clearFormatsCacheFor(videoId);
+        window._dlFullData = null;
+        if (tab?.id) {
+          // Ask the page to re-read the video in front of him and resolve it
+          // again with refresh=1, instead of showing what it already had.
+          await szSendToTab(tab, { type: 'REFRESH_VIDEO' });
+        }
+      } catch (e) { /* best effort */ }
       refreshPopupState(true);
     });
+  }
+
+  // ---- Diagnostics: what the engine is actually working with ----
+  const diagnosticsBtn = document.getElementById('diagnosticsBtn');
+  const diagnosticsPanel = document.getElementById('diagnosticsPanel');
+  const diagnosticsBody = document.getElementById('diagnosticsBody');
+  const diagnosticsReload = document.getElementById('diagnosticsReload');
+
+  // Nothing in this panel may print an object. The site list arrives as
+  // objects, which is how "[object Object]" ended up on his screen.
+  function szFormatSite(site) {
+    if (site == null) return '';
+    if (typeof site === 'string') return site;
+    if (typeof site === 'number') return String(site);
+    const name = site.site || site.name || site.domain || site.host || '';
+    const count = (site.count != null) ? site.count : (site.cookies != null ? site.cookies : site.total);
+    if (name && count != null) return `${name} (${count})`;
+    if (name) return name;
+    try { return JSON.stringify(site); } catch (e) { return ''; }
+  }
+
+  function szFormatList(list) {
+    if (!Array.isArray(list)) return '';
+    return list.map(szFormatSite).filter(Boolean).join(', ');
+  }
+
+  // The runtime is the one new moving part, so the panel says which state it is
+  // in instead of a bare "none found" that hides a download in progress or a
+  // failure with a reason.
+  function szRuntimeLine(js) {
+    const dl = (js && js.download) || {};
+    if (js && js.found) {
+      return `${js.name} ${js.version || ''}${js.path ? ' at ' + js.path : ''}`.trim();
+    }
+    if (dl.state === 'downloading') return 'downloading Deno now, one time, in the background';
+    if (dl.state === 'failed') return `not available: ${dl.detail || 'the download failed'} (retries on the next start)`;
+    if (dl.state === 'unavailable') return `not available: ${dl.detail || 'no build for this system'}`;
+    if (dl.state === 'done') return `downloaded but not usable: ${dl.detail || 'unknown reason'}`;
+    return 'none found yet (it downloads on engine start)';
+  }
+
+  // The updater's own words are codes ("rolled_back"), which say nothing to
+  // the person reading the panel. Every result gets plain words, and a
+  // rollback carries the reason pip or the check gave.
+  function szUpdaterWord(result) {
+    const words = {
+      'up-to-date': 'up to date',
+      updated: 'updated',
+      rolled_back: 'rolled back',
+      'no-backup': 'no update: a copy of the working downloader could not be saved first'
+    };
+    if (words[result]) return words[result];
+    return String(result == null ? '' : result).replace(/_/g, ' ');
+  }
+
+  function szRollbackLine(up) {
+    const back = up.rolled_back_to ? `, still on ${up.rolled_back_to}` : '';
+    // The engine always sends words now; this only covers a state file from an
+    // older build, and it says that instead of blaming a log he cannot open.
+    const why = up.last_error
+      ? `: ${up.last_error}`
+      : ' (no reason was recorded for that attempt; the engine retries it)';
+    return `updater: tried ${up.latest || 'a newer release'}${back}${why}`;
+  }
+
+  function szYtdlpLine(d) {
+    const y = d.ytdlp || {};
+    const up = y.update || {};
+    const parts = [`yt-dlp: ${y.version || '?'}`];
+    if (y.stale) parts.push('old');
+    if (up.latest) {
+      parts.push(`latest on PyPI: ${up.latest}`);
+      if (up.pending_restart) parts.push('restart pending to use it');
+      else if (up.last_result === 'rolled_back') parts.push(szRollbackLine(up));
+      else if (up.last_result) {
+        const why = up.last_error ? `: ${up.last_error}` : '';
+        parts.push(`updater: ${szUpdaterWord(up.last_result)}${why}`);
+      }
+    } else if (up.checked_at) {
+      parts.push('up to date');
+    } else {
+      parts.push('no update check yet');
+    }
+    return parts.join(' | ');
+  }
+
+  function diagnosticsVideoId() {
+    return currentAudioInfo?.videoId || extractVideoIdPopup(activeTabUrlCache) || 'none';
+  }
+
+  async function renderDiagnostics() {
+    if (!diagnosticsBody) return;
+    diagnosticsBody.textContent = 'Reading…';
+    try {
+      const res = await apiFetch('/diagnostics', { timeoutMs: 6000 });
+      const d = await res.json();
+      const js = d.javascript || {};
+      const fail = d.last_stream_failure;
+      const lines = [
+        `Video in this tab: ${diagnosticsVideoId()}`,
+        `Engine: ${d.engine?.version || '?'} (${d.engine?.mode || '?'}), up ${Math.round(d.engine?.uptime_s || 0)}s`,
+        szYtdlpLine(d),
+        `JavaScript runtime: ${szRuntimeLine(js)}`,
+        `YouTube challenge scripts: ${js.ejs ? js.ejs : 'missing, so yt-dlp is asked to fetch them from GitHub'}`,
+        `Saved session cookies: ${d.cookies?.present ? (szFormatList(d.cookies.sites) || 'saved') : 'none'}`,
+        `Clients tried in order: ${(d.clients?.playback_attempts || []).join(' → ')}`,
+        `Last client that worked: ${d.clients?.last_used || 'none yet'}`,
+        fail ? `Last failure: ${fail.code} on ${fail.video_id}` : 'Last failure: none this session',
+      ];
+      if (fail && Array.isArray(fail.attempts)) {
+        fail.attempts.forEach((a) => lines.push(`  ${a}`));
+      }
+      if (fail && fail.error) lines.push(`yt-dlp said: ${fail.error}`);
+      diagnosticsBody.textContent = lines.join('\n');
+    } catch (e) {
+      diagnosticsBody.textContent = 'Could not read diagnostics: ' + (e?.message || 'engine unreachable');
+    }
+  }
+
+  if (diagnosticsBtn && diagnosticsPanel) {
+    diagnosticsBtn.addEventListener('click', () => {
+      const open = diagnosticsPanel.style.display !== 'none';
+      diagnosticsPanel.style.display = open ? 'none' : 'block';
+      if (!open) renderDiagnostics();
+    });
+  }
+  if (diagnosticsReload) {
+    diagnosticsReload.addEventListener('click', () => renderDiagnostics());
   }
 
   // Copy video link + title for sharing

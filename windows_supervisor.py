@@ -258,6 +258,10 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
             env = os.environ.copy()
             env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
                        ENGINE_MODE="service" if service else "manual",
+                       # The engine restarts itself only when something brings
+                       # it back. This is that promise, and the only proof it
+                       # accepts.
+                       SAVEZONE_SUPERVISED="1",
                        SAVEZONE_INSTANCE_ID=instance)
             kwargs = {"start_new_session": True}
             child_python = sys.executable

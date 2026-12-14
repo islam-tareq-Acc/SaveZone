@@ -17,6 +17,9 @@ PROJECT_DIR="$SCRIPT_DIR"
 
 # Prevent Python from writing __pycache__ directories
 export PYTHONDONTWRITEBYTECODE=1
+# This script brings the engine back after a planned restart, so it is the
+# supervisor the engine checks for before restarting itself.
+export SAVEZONE_SUPERVISED=1
 
 HEALTH_CHECK_INTERVAL=30
 HEALTH_CHECK_TIMEOUT=5

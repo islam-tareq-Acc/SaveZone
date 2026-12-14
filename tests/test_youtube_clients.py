@@ -13,8 +13,9 @@ BOT_CHECK = (
 
 
 @pytest.fixture(autouse=True)
-def clean_preference(monkeypatch):
-    monkeypatch.setattr(server, "_preferred_youtube_client", None)
+def no_saved_session(monkeypatch):
+    """These tests are about the client chain, not about cookies."""
+    monkeypatch.setattr(server, "session_cookies_present", lambda: False)
 
 
 def fake_ydl(monkeypatch, results):
@@ -64,12 +65,13 @@ def test_a_blocked_default_client_falls_through_to_the_next(monkeypatch):
     assert calls[:2] == [None, "android_vr"]
 
 
-def test_the_client_that_worked_is_tried_first_next_time(monkeypatch):
+def test_a_working_client_is_not_remembered_for_the_next_video(monkeypatch):
+    """One video's winner used to steer every later video, and every tab."""
     fake_ydl(monkeypatch, {None: "bot", "android_vr": "ok"})
     server.extract_youtube_info("abc12345678")
     calls = fake_ydl(monkeypatch, {"android_vr": "ok", None: "bot"})
     server.extract_youtube_info("abc12345678")
-    assert calls[0] == "android_vr", "the working client should be remembered"
+    assert calls[0] is None, "the chain must start at the same place every time"
 
 
 def test_when_every_client_fails_the_first_error_is_raised(monkeypatch):
@@ -92,6 +94,9 @@ def test_an_expired_session_is_named_as_such_not_as_signed_out(monkeypatch):
     """A cookie file that is no longer accepted is not the same problem as a
     browser that was never signed in, and the fix differs: refresh, not sign in."""
     fake_ydl(monkeypatch, {})
+    # This one is about the cookie file itself, so the autouse "no saved
+    # session" stub must not apply.
+    monkeypatch.setattr(server, "session_cookies_present", lambda: True)
     path = server.session_cookies_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")

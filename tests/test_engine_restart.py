@@ -21,6 +21,10 @@ def clean_restart_state(monkeypatch, tmp_path):
     server._restart_reason.clear()
     server._restart_watcher_started = False
     monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    # These describe the engine under a launcher, which is the only case where
+    # it may restart itself at all (tests/test_restart_safety.py covers the
+    # unsupervised case: it must stay up).
+    monkeypatch.setenv("SAVEZONE_SUPERVISED", "1")
     yield
     server._restart_requested.clear()
     server._restart_reason.clear()
@@ -81,13 +85,17 @@ def test_the_updater_asks_for_a_restart_after_it_installs_one(monkeypatch, tmp_p
 
 
 def test_a_running_download_keeps_the_engine_alive(monkeypatch):
-    """active_download_count counts only work that is still in flight."""
+    """active_download_count counts only work that is actually happening.
+
+    A paused download is excluded: it never finishes, and waiting on it is what
+    left the engine saying "restarting" for ever.
+    """
     server.ACTIVE_DOWNLOADS.clear()
     server.ACTIVE_DOWNLOADS["a"] = {"state": "in_progress"}
     server.ACTIVE_DOWNLOADS["b"] = {"state": "finished"}
     server.ACTIVE_DOWNLOADS["c"] = {"state": "error"}
     server.ACTIVE_DOWNLOADS["d"] = {"state": "paused"}
-    assert server.active_download_count() == 2
+    assert server.active_download_count() == 1
     server.ACTIVE_DOWNLOADS.clear()
 
 

@@ -20,6 +20,7 @@ from pathlib import Path
 import engine_restart
 import engine_updates
 import imageio_ffmpeg
+import js_runtime
 import uvicorn
 
 try:
@@ -230,6 +231,22 @@ async def lifespan(app: FastAPI):
         f"downloader updated to {result.get('to') or 'a newer version'}"
     )
     engine_updates.start_background_updater()
+    # YouTube's signed stream URLs need a JavaScript runtime; a normal Windows
+    # install has none, so fetch one once in the background. Nothing waits on
+    # it: until it lands the engine answers exactly as it did before.
+    # log_event takes (kind, message); js_runtime logs one line, so give it an
+    # adapter instead of the function itself. Passing log_event directly raised
+    # TypeError inside the thread and the download never started at all, which
+    # is why a fresh Windows install still said "runtime: none found".
+    js_runtime.ensure_runtime_in_background(
+        log=lambda message: engine_updates.log_event("js-runtime", message)
+    )
+    # A plain `pip install yt-dlp` has no challenge scripts. The updater would
+    # add them on its next install, but not until a newer release exists, so ask
+    # for them once here instead of waiting.
+    if js_runtime.ejs_version() is None:
+        threading.Thread(target=engine_updates.ensure_challenge_scripts, daemon=True,
+                         name="savezone-ejs").start()
     yield
     shutdown_active_downloads()
 
@@ -279,7 +296,11 @@ YOUTUBE_CLIENT_CHAIN: tuple[str | None, ...] = (
     "web_safari",    # HLS formats, no GVS token needed
     "web_embedded",  # no PO Token; only embeddable videos
 )
-_preferred_youtube_client: str | None = None
+# There used to be a process-wide "preferred client" here that jumped to the
+# front after any success. It leaked between videos and between tabs: one
+# video's winner became the first attempt for every later video, including a
+# video in another tab, so a client that happened to work once could make a
+# different video fail. The chain above is fixed on purpose.
 
 
 def require_auth(x_savezone_auth: str | None) -> None:
@@ -611,11 +632,20 @@ PRIVATE_PLAYLIST_RE = re.compile(
     r"this playlist is private",
     re.IGNORECASE,
 )
+# Words that mean "this is not a finished video". Bare "live" is not enough:
+# a finished broadcast's archive is a normal video, and calling it live is how
+# a playable 57-minute recording was refused with a code about live streams.
 LIVE_STREAM_RE = re.compile(
-    r"is live|live event will begin|premieres in|this live event|"
-    r"live stream recording is not available",
+    r"\bis (?:currently )?live\b|"
+    r"\blive (?:event|stream|broadcast)\b|"
+    r"\bpremieres? in\b|"
+    r"live stream recording is not available|"
+    r"\bthis live event\b",
     re.IGNORECASE,
 )
+
+# What yt-dlp reports for a broadcast that is running, waiting, or just ended.
+LIVE_STATUSES = ("is_live", "is_upcoming", "post_live")
 NO_MEDIA_RE = re.compile(
     r"no video formats found|unsupported url|no media found|"
     r"there'?s no video|no downloadable (?:video|media)",
@@ -696,11 +726,7 @@ def extract_youtube_info(video_id: str) -> tuple[dict, str | None]:
     fails, because the first is the most informative: a bot check, a private
     video, or a video that is gone.
     """
-    global _preferred_youtube_client
     chain = list(YOUTUBE_CLIENT_CHAIN)
-    if _preferred_youtube_client in chain:
-        chain.remove(_preferred_youtube_client)
-        chain.insert(0, _preferred_youtube_client)
 
     first_error: Exception | None = None
     url = f"https://www.youtube.com/watch?v={video_id}"
@@ -709,7 +735,6 @@ def extract_youtube_info(video_id: str) -> tuple[dict, str | None]:
             with yt_dlp.YoutubeDL(youtube_opts_for_client(client)) as ydl:  # type: ignore[arg-type]
                 info = ydl.extract_info(url, download=False)
             if info:
-                _preferred_youtube_client = client
                 return info, client
         except Exception as exc:  # noqa: BLE001 - try the next client
             if first_error is None:
@@ -1102,6 +1127,11 @@ def clear_session_cookies(x_savezone_auth: str | None = Header(default=None)):
 @app.get("/settings/session-cookies")
 def get_session_cookies(x_savezone_auth: str | None = Header(default=None)):
     require_auth(x_savezone_auth)
+    return session_cookies_status()
+
+
+def session_cookies_status() -> dict:
+    """What the popup and Diagnostics both need to know about the session."""
     data = read_settings()
     present = session_cookies_present()
     at = float(data.get("session_cookies_at") or 0)
@@ -1115,6 +1145,53 @@ def get_session_cookies(x_savezone_auth: str | None = Header(default=None)):
         "session_site": str(data.get("session_cookies_site") or "") if present else "",
         "session_count": int(data.get("session_cookies_count") or 0) if present else 0,
         "session_sites": session_cookie_sites() if present else [],
+    }
+
+
+@app.get("/diagnostics")
+def get_diagnostics(x_savezone_auth: str | None = Header(default=None)):
+    """One answer with everything the Diagnostics panel shows.
+
+    The panel exists because a failure the page could not explain turned into
+    a loop of "fix it and try again": without the downloader version, the state
+    of the JavaScript runtime, the clients that were tried and yt-dlp's own
+    words, every guess costs him a round trip.
+    """
+    require_auth(x_savezone_auth)
+    ytdlp_ver = getattr(yt_dlp.version, "__version__", "unknown")
+    age = ytdlp_age_days(ytdlp_ver)
+    cookies = session_cookies_status()
+    return {
+        "engine": {
+            "version": f"{ENGINE_VERSION}-windows",
+            "instance": ENGINE_INSTANCE_ID,
+            "uptime_s": round(time.time() - ENGINE_STARTED_AT, 1),
+            "mode": os.getenv("ENGINE_MODE", "manual"),
+        },
+        "ytdlp": {
+            "version": ytdlp_ver,
+            "age_days": age,
+            "stale": bool(age is not None and age > YTDLP_STALE_AFTER_DAYS),
+            "update": engine_updates.state_summary(),
+        },
+        # A runtime and the challenge scripts are what turn YouTube's signed
+        # stream URLs on; without them the audio-only formats never appear.
+        "javascript": js_runtime.describe(),
+        "cookies": {
+            "present": cookies["session"],
+            "sites": cookies["session_sites"],
+            "signed_in": cookies["session_signed_in"],
+            "stale": cookies["session_stale"],
+        },
+        "clients": {
+            "playback_attempts": [
+                "+".join(clients) if clients else "default"
+                for clients in PLAYBACK_CLIENT_ATTEMPTS
+            ],
+            "last_used": _last_playback_client,
+        },
+        "last_stream_failure": _last_stream_failure,
+        "ffmpeg_ok": ffmpeg_available(),
     }
 
 
@@ -1163,6 +1240,18 @@ def get_ydl_common_opts(
         opts["extractor_args"] = {
             "youtube": {"player_client": ["android", "web"]}
         }
+    # YouTube's JavaScript challenges produce the signed stream URLs, and since
+    # 2025.11 they need a real JavaScript runtime plus the challenge scripts in
+    # yt-dlp-ejs (https://github.com/yt-dlp/yt-dlp/wiki/ejs). Without them the
+    # clients that hand over audio-only formats answer with an empty or
+    # SABR-only list, and playback dies as "no playable audio" with nothing
+    # pointing at the cause.
+    runtimes = js_runtime.js_runtimes_opts()
+    if runtimes:
+        opts["js_runtimes"] = runtimes
+    remote = js_runtime.remote_components_opts()
+    if remote:
+        opts["remote_components"] = remote
     return opts
 
 
@@ -1396,30 +1485,95 @@ _restart_watcher_started = False
 
 
 def active_download_count() -> int:
-    """Downloads that are still running or paused, i.e. not safe to cut."""
+    """Downloads that are working right now, i.e. not safe to cut.
+
+    A paused download is deliberately not counted. The reviewer's point was
+    that a paused download left the engine saying "restarting" for ever: it
+    never finishes, so the wait never ends. Paused work stays in the queue and
+    is resumed after the restart.
+    """
     with _downloads_lock:
         return sum(
             1 for download in ACTIVE_DOWNLOADS.values()
             if download.get("state") not in TERMINAL_DOWNLOAD_STATES
+            and download.get("state") != "paused"
         )
 
 
+# ── what a restart must not cut ──────────────────────────────────────────
+# A restart swaps the process under the user, so it waits for the two things
+# that would be cut in half: a download that is working, and audio that is
+# playing. Playback is counted from the relay itself, so it stops counting the
+# moment the browser stops reading.
+_playback_lock = threading.Lock()
+_active_audio_streams = 0
+
+
+def playback_stream_count() -> int:
+    with _playback_lock:
+        return _active_audio_streams
+
+
+def restart_blockers() -> list[str]:
+    """Everything that is busy enough to postpone a restart, in plain words."""
+    blockers = []
+    downloads = active_download_count()
+    if downloads:
+        blockers.append(f"{downloads} download(s) still running")
+    playing = playback_stream_count()
+    if playing:
+        blockers.append("audio is playing")
+    return blockers
+
+
+def is_supervised() -> bool:
+    """True when a launcher is watching this process.
+
+    Both launchers (windows_supervisor.py and run_engine.sh) export
+    SAVEZONE_SUPERVISED=1 for the child they start and bring it back after a
+    planned exit. A direct `uvicorn server:app` exports nothing, so a restart
+    there would simply end the engine with nothing to bring it back: it must
+    report the pending update and stay up instead.
+    """
+    return os.environ.get("SAVEZONE_SUPERVISED") == "1"
+
+
 def request_engine_restart(reason: str = "requested") -> dict:
-    """Ask the engine to restart itself once nothing is downloading."""
+    """Ask the engine to restart itself at the first safe moment.
+
+    "Safe" means no download is working and no audio is playing. With no
+    supervisor the request is recorded and nothing else happens: the process
+    must not exit into a void.
+    """
     global _restart_watcher_started
+    blockers = restart_blockers()
     with _restart_lock:
         first = not _restart_requested.is_set()
         if first:
             _restart_reason.append(reason)
         _restart_requested.set()
-        if not _restart_watcher_started:
+        supervised = is_supervised()
+        if supervised and not _restart_watcher_started:
             _restart_watcher_started = True
             threading.Thread(target=_restart_watcher, daemon=True).start()
-    logging.getLogger("uvicorn.error").info(
-        "Restart requested (%s); waiting for downloads to finish", reason
-    )
-    return {"status": "restarting", "downloads": active_download_count(),
-            "reason": _restart_reason[-1] if _restart_reason else reason}
+    logger = logging.getLogger("uvicorn.error")
+    if not supervised:
+        logger.info(
+            "Restart requested (%s) but nothing supervises this engine; staying up", reason
+        )
+    else:
+        logger.info(
+            "Restart requested (%s); %s",
+            reason,
+            "waiting for " + ", ".join(blockers) if blockers else "starting now",
+        )
+    return {
+        "status": "waiting" if blockers else ("restarting" if supervised else "pending"),
+        "supervised": supervised,
+        "blockers": blockers,
+        "downloads": active_download_count(),
+        "reason": _restart_reason[-1] if _restart_reason else reason,
+    }
 
 
 def restart_pending() -> bool:
@@ -1427,23 +1581,27 @@ def restart_pending() -> bool:
 
 
 def _restart_watcher() -> None:
-    """Wait for the queue to drain, then exit with the restart code."""
+    """Wait for downloads and playback to stop, then exit with the restart code."""
     logger = logging.getLogger("uvicorn.error")
     waiting_since = time.time()
     last_note = 0.0
     while True:
-        remaining = active_download_count()
-        if remaining == 0:
+        blockers = restart_blockers()
+        if not blockers:
             break
         now = time.time()
         if now - last_note >= 60:
             last_note = now
             logger.info(
-                "Restart waiting: %s download(s) still running (%ss)",
-                remaining, int(now - waiting_since),
+                "Restart waiting: %s (%ss)", ", ".join(blockers), int(now - waiting_since)
             )
         time.sleep(1)
-    logger.info("Restarting the engine now: nothing is downloading")
+    if not is_supervised():
+        # Belt and braces: without a launcher, exiting is the one thing that
+        # must not happen, however the request arrived.
+        logger.info("Restart not applied: no supervisor is running this engine")
+        return
+    logger.info("Restarting the engine now: nothing is downloading or playing")
     engine_restart.note_restart(STATE_DIR, (_restart_reason[-1] if _restart_reason else "requested"))
     # Give the log a moment to reach disk, then leave the way the launcher
     # expects. os._exit skips atexit: no half-closed sockets, no stray threads.
@@ -3275,11 +3433,15 @@ class NoPlayableAudioError(RuntimeError):
     """yt-dlp read the video but nothing in it can be played as audio."""
 
     def __init__(self, video_id: str, attempts: list, last_error: Exception | None = None,
-                 rolled_back: str | None = None, formats: list | None = None):
+                 rolled_back: str | None = None, formats: list | None = None,
+                 live_status: str | None = None):
         self.video_id = video_id
         self.attempts = attempts
         self.last_error = last_error
         self.rolled_back = rolled_back
+        # yt-dlp's own answer to "is this a broadcast?" (is_live, was_live, ...),
+        # so the caller never has to guess it from an error message.
+        self.live_status = (live_status or "").lower() or None
         # What the last client did list, so the caller can tell "this video has
         # no audio track" apart from "no client would give us anything".
         self.formats = formats or []
@@ -3323,6 +3485,13 @@ def _is_client_retryable_error(exc: Exception) -> bool:
             "needs to be reloaded",
             "reload the page",
             "player response is stale",
+            # A finished broadcast is an ordinary video, but some clients
+            # answer for it with the live-stream refusal. Giving up on the
+            # first client is what turned a playable archive into "LIVE_STREAM".
+            "live stream recording is not available",
+            "this live event",
+            "is live",
+            "premieres in",
         )
     )
 
@@ -3361,17 +3530,71 @@ def _resolved_format_entry(info: dict) -> dict | None:
 
 
 # Client sets tried in order when resolving a playback stream, best first.
-# ("android", "web") is the only combination that still serves format 18, the
-# muxed progressive file that streams without the ~700KB DASH cap, so it goes
-# first. It cannot be the only attempt: YouTube regularly answers the android
-# client with storyboards alone, or with SABR entries that carry no URL, and
-# every video then failed with "No audio format found for this video".
+#
+# Measured against YouTube in December 2026, on a normal video, one client at
+# a time: visionos 5 audio-only formats, tv_samsung 4 (only with a JavaScript
+# runtime), and android, mweb, tv, tv_samsung without the runtime, tv_simply,
+# web_embedded, web_safari, ios and android_vr all 0. A chain that starts with
+# a client that never returns audio burns the request before it reaches one
+# that does, so the client that actually works goes first.
+#
+# ``web`` alone is not in this list: in yt-dlp 2026.12.6 it raises
+# UnboundLocalError (``new_player_ytcfg``) once a JavaScript runtime is
+# enabled, which reads as a stream failure rather than as a client that has
+# nothing to offer. The default set below still includes it, so a fixed
+# release picks it up again without a change here.
 PLAYBACK_CLIENT_ATTEMPTS: tuple = (
-    ("android", "web"),
+    ("visionos",),  # the one client that hands over audio-only formats today
     None,  # yt-dlp's own default clients: the full DASH list
-    ("tv", "web_safari"),
+    ("tv_samsung", "visionos"),
+    ("android", "web"),
     ("ios", "mweb"),
 )
+
+# What the last playback attempt did, for the Diagnostics panel. The popup can
+# only show what the engine tells it, and "no playable audio" without the
+# clients that were tried and yt-dlp's own words is what kept this loop of
+# fix-and-discover going.
+_last_playback_client: str | None = None
+_last_stream_failure: dict | None = None
+
+
+def _record_playback_client(label: str) -> None:
+    global _last_playback_client
+    _last_playback_client = label
+
+
+def record_stream_failure(
+    video_id: str, code: str, attempts=None, last_error=None
+) -> None:
+    """Keep the last failure so Diagnostics can show it without a log hunt."""
+    global _last_stream_failure
+    _last_stream_failure = {
+        "video_id": video_id,
+        "code": code,
+        "at": time.time(),
+        "attempts": list(attempts or []),
+        "error": _first_line(last_error) if last_error is not None else None,
+    }
+
+
+_SIGN_IN_HINTS = (
+    "sign in",
+    "confirm you",
+    "not a bot",
+    "login required",
+    "private video",
+    "members-only",
+    "age-restricted",
+)
+
+
+def _looks_like_sign_in_required(error) -> bool:
+    """True when the last error says cookies are the answer, not their absence."""
+    if error is None:
+        return False
+    text = str(error).lower()
+    return any(hint in text for hint in _SIGN_IN_HINTS)
 
 
 def _extract_info_for_stream(video_id: str) -> dict:
@@ -3391,33 +3614,47 @@ def _extract_info_for_stream(video_id: str) -> dict:
     last_info: dict | None = None
     last_error: Exception | None = None
 
-    for clients in PLAYBACK_CLIENT_ATTEMPTS:
-        label = "+".join(clients) if clients else "default"
-        opts = get_ydl_common_opts()
-        opts["format"] = "all"
-        if clients:
-            opts["extractor_args"] = {"youtube": {"player_client": list(clients)}}
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
-                info = ydl.extract_info(url, download=False)
-        except Exception as exc:  # noqa: BLE001 - classified just below
-            last_error = exc
-            attempts.append(f"{label}: {_first_line(exc)}")
-            logger.warning(
-                "Extraction failed for %s with client %s: %s", video_id, label, str(exc)[:200]
-            )
-            if not _is_client_retryable_error(exc):
-                raise
-            continue
+    # Two credential passes. With the saved session, YouTube stops asking a
+    # signed-in user to prove they are not a bot, which is what makes the
+    # second and third video of a session fail while the first one plays. The
+    # anonymous pass is the counter-case: with account cookies some clients
+    # only offer DRM or SABR entries, and the same video plays without them.
+    # The anonymous pass is skipped when the failure was a sign-in request,
+    # because dropping cookies cannot fix that.
+    cookie_passes = [True, False] if session_cookies_present() else [False]
+    for pass_index, use_cookies in enumerate(cookie_passes):
+        if pass_index and _looks_like_sign_in_required(last_error):
+            break
+        for clients in PLAYBACK_CLIENT_ATTEMPTS:
+            label = "+".join(clients) if clients else "default"
+            if not use_cookies:
+                label += " (no cookies)"
+            opts = get_ydl_common_opts(use_session_cookies=use_cookies)
+            opts["format"] = "all"
+            if clients:
+                opts["extractor_args"] = {"youtube": {"player_client": list(clients)}}
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+                    info = ydl.extract_info(url, download=False)
+            except Exception as exc:  # noqa: BLE001 - classified just below
+                last_error = exc
+                attempts.append(f"{label}: {_first_line(exc)}")
+                logger.warning(
+                    "Extraction failed for %s with client %s: %s", video_id, label, str(exc)[:200]
+                )
+                if not _is_client_retryable_error(exc):
+                    raise
+                continue
 
-        if _has_playable_audio(info):
-            return info
-        last_info = info or {}
-        count = len(last_info.get("formats") or [])
-        attempts.append(f"{label}: {count} formats, none playable as audio")
-        logger.warning(
-            "Client %s returned no playable audio for %s (%s formats)", label, video_id, count
-        )
+            if _has_playable_audio(info):
+                _record_playback_client(label)
+                return info
+            last_info = info or {}
+            count = len(last_info.get("formats") or [])
+            attempts.append(f"{label}: {count} formats, none playable as audio")
+            logger.warning(
+                "Client %s returned no playable audio for %s (%s formats)", label, video_id, count
+            )
 
     # Last resort: let yt-dlp resolve a single stream. Some videos expose one
     # URL (HLS, or a SABR-resolved track) that never appears as a playable
@@ -3453,6 +3690,7 @@ def _extract_info_for_stream(video_id: str) -> dict:
     raise NoPlayableAudioError(
         video_id, attempts, last_error, rolled_back,
         formats=(last_info or {}).get("formats") or [],
+        live_status=(last_info or {}).get("live_status"),
     )
 
 
@@ -3505,7 +3743,7 @@ def downloader_behind() -> str | None:
 
 
 def stream_no_audio_code(
-    *, formats=None, last_error=None, rolled_back=None
+    *, formats=None, last_error=None, rolled_back=None, live_status=None
 ) -> str:
     """Which "no playable audio" this is, as a code the page can act on.
 
@@ -3515,8 +3753,16 @@ def stream_no_audio_code(
     """
     if rolled_back:
         return STREAM_NO_AUDIO_DOWNLOADER
+    status = (live_status or "").lower()
+    if status in LIVE_STATUSES:
+        # yt-dlp said what this video is, and it is a broadcast right now.
+        return LIVE_STREAM
     if last_error is not None:
         known = classify_engine_error(str(last_error))
+        if known == LIVE_STREAM and status:
+            # yt-dlp said "live" but also said what the video is, and it is not
+            # a broadcast: a finished archive must not be refused as one.
+            known = None
         if known and re.fullmatch(r"[A-Z][A-Z_]+", str(known)):
             return known
     if _says_no_audio_at_all(formats):
@@ -3537,6 +3783,9 @@ def log_stream_failure(video_id: str, code: str, attempts=None, last_error=None)
     logging.getLogger("uvicorn.error").warning(
         "%s for %s | clients: %s | yt-dlp: %s", code, video_id, tried, detail
     )
+    # Keep the same line for the Diagnostics panel, so the popup can show what
+    # the engine actually tried without asking him to open engine.log.
+    record_stream_failure(video_id, code, attempts, last_error)
 
 
 def resolve_stream_url(video_id: str, format_id: str | None) -> dict:
@@ -3581,6 +3830,9 @@ def _relay_upstream(upstream, chunk_size: int = 65536):
     CDN as soon as nothing is listening; the stream is request-scoped and is
     never left running behind a new player.
     """
+    global _active_audio_streams
+    with _playback_lock:
+        _active_audio_streams += 1
     try:
         while True:
             chunk = upstream.read(chunk_size)
@@ -3588,7 +3840,23 @@ def _relay_upstream(upstream, chunk_size: int = 65536):
                 break
             yield chunk
     finally:
+        with _playback_lock:
+            _active_audio_streams = max(0, _active_audio_streams - 1)
         upstream.close()
+
+
+def drop_stream_cache(video_id: str) -> int:
+    """Forget every cached stream URL for one video. Returns how many went.
+
+    The refresh button calls this, so a resolve that failed, or one that aged
+    past YouTube's window, cannot answer for the video in front of him now.
+    """
+    prefix = f"{video_id}:"
+    with _stream_url_cache_lock:
+        keys = [key for key in _stream_url_cache if key.startswith(prefix)]
+        for key in keys:
+            _stream_url_cache.pop(key, None)
+    return len(keys)
 
 
 @app.get("/stream/{video_id}")
@@ -3597,6 +3865,7 @@ def get_stream(
     video_id: str,
     format_id: str | None = None,
     audio_lang: str | None = None,
+    refresh: int = 0,
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
@@ -3607,6 +3876,10 @@ def get_stream(
         # sentence here is what used to arrive as "(no code)".
         raise HTTPException(status_code=400, detail=INVALID_VIDEO_ID)
 
+    if refresh:
+        # The refresh button asks for a fresh answer, not a cached one.
+        drop_stream_cache(video_id)
+
     try:
         try:
             info = _extract_info_for_stream(video_id)
@@ -3614,7 +3887,7 @@ def get_stream(
             # Which of the three problems this is, and the line to ask him for.
             code = stream_no_audio_code(
                 formats=exc.formats, last_error=exc.last_error,
-                rolled_back=exc.rolled_back,
+                rolled_back=exc.rolled_back, live_status=exc.live_status,
             )
             log_stream_failure(video_id, code, exc.attempts, exc.last_error)
             raise HTTPException(status_code=400, detail=code) from exc

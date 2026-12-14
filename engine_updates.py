@@ -29,6 +29,10 @@ from platform_paths import settings_dir
 
 PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
 CHECK_INTERVAL_SECONDS = 24 * 60 * 60
+# A failed update is retried much sooner than the daily check: he sat on an old
+# downloader with a reasonless "rolled_back" until the next day, and the only
+# thing that answers "why" is another attempt.
+RETRY_AFTER_FAILURE_SECONDS = 60 * 60
 ROLLBACK_WINDOW_SECONDS = 7 * 24 * 60 * 60
 FIRST_CHECK_DELAY_SECONDS = 15
 STATE_FILE_NAME = "engine_updates.json"
@@ -243,21 +247,12 @@ def restore_dist_info(version: str) -> bool:
 
 def reinstall_metadata(version: str, timeout: float = 600.0) -> bool:
     """Last resort: pip rewrites both the files and the metadata record."""
-    command = [
-        sys.executable, "-m", "pip", "install", "--force-reinstall", "--no-input",
-        "--disable-pip-version-check", f"yt-dlp=={version}",
-    ]
-    log_event("rollback", " ".join(command))
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        log_event("rollback", f"pip could not run: {exc}")
-        return False
-    if result.returncode != 0:
-        tail = [line[:200] for line in (result.stderr or result.stdout or "").strip().splitlines()[-3:]]
-        log_event("rollback", f"pip failed ({result.returncode}): {' / '.join(tail)}")
-        return False
-    return True
+    ok, reason = run_pip(
+        ["--force-reinstall", "--no-deps", f"yt-dlp=={version}"], timeout, "rollback"
+    )
+    if not ok:
+        log_event("rollback", f"pip could not rewrite yt-dlp {version}: {reason}")
+    return ok
 
 
 def restore_backup(version: str | None = None) -> str | None:
@@ -289,33 +284,195 @@ def restore_backup(version: str | None = None) -> str | None:
 
 # ── install and verify ───────────────────────────────────────────────────
 
-def install(version: str, timeout: float = 600.0) -> bool:
-    command = [
-        sys.executable, "-m", "pip", "install", "--upgrade", "--no-input",
-        "--disable-pip-version-check", f"yt-dlp=={version}",
-    ]
-    log_event("install", " ".join(command))
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_BORROWED_PYTHON_ENV = (
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "PYTHONSTARTUP",
+    "PYTHONEXECUTABLE",
+    "PIP_REQUIRE_VIRTUALENV",
+)
+
+
+def pip_env() -> dict:
+    """A clean environment for pip.
+
+    A PYTHONPATH left over from another program (or a profile folder this user
+    cannot read) makes pip walk into it and die with a permission error before
+    it installs anything. The user's own variables are not pip's business, so
+    they are dropped for the subprocess only.
+    """
+    env = dict(os.environ)
+    for name in _BORROWED_PYTHON_ENV:
+        env.pop(name, None)
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    env["PIP_NO_INPUT"] = "1"
+    return env
+
+
+def plain_text(text: str) -> str:
+    """pip's output without colour codes or carriage returns."""
+    return _ANSI.sub("", text or "").replace("\r", "")
+
+
+def output_tail(result, lines: int = 2, width: int = 200) -> str:
+    """What the command complained about, short enough for the panel.
+
+    pip can print a screenful (every version it knows, for a missing one), so
+    the error line wins and the rest is left to engine_updates.log.
+    """
+    text = plain_text(
+        (getattr(result, "stdout", "") or "") + "\n" + (getattr(result, "stderr", "") or "")
+    )
+    kept = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = [line for line in kept if "error:" in line.lower()]
+    chosen = errors[-1:] if errors else kept[-lines:]
+    return " / ".join(line[:width] for line in chosen)
+
+
+def describe_failure(command, *, result=None, exc=None, timeout=None) -> str:
+    """What ran, how it ended, and what it said. Never empty.
+
+    The popup once had a rollback with no reason at all, which left the person
+    reading the panel with a code and nothing to do about it. Every failure now
+    carries the command, the exit code (or the exception, or the timeout) and
+    the last lines of output, so there is always something to act on.
+    """
+    if timeout:
+        how = f"timed out after {timeout:.0f}s"
+    elif exc is not None:
+        how = f"{exc.__class__.__name__}: {exc!r}"
+    else:
+        how = f"exit code {getattr(result, 'returncode', 'unknown')}"
+    said = output_tail(result) if result is not None else ""
+    return f"{' '.join(str(part) for part in command)} -> {how}" + (
+        f" -> {said}" if said else " -> no output"
+    )
+
+
+def preflight_pip(timeout: float = 60.0) -> tuple[bool, str]:
+    """Can this engine update itself at all? Returns (yes, why not).
+
+    A packaged build, a missing interpreter and a Python without pip all fail
+    the same way from the inside: pip never starts. Asking first turns that
+    into a sentence the panel can print.
+    """
+    if getattr(sys, "frozen", False):
+        return False, (
+            "this engine is a packaged build with no Python package manager, so it cannot "
+            "update the downloader itself; install the next SaveZone build instead"
+        )
+    exe = sys.executable or ""
+    if not exe or not os.path.exists(exe):
+        return False, f"the Python this engine runs on is not there ({exe or 'no path'})"
+    command = [exe, "-m", "pip", "--version"]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, env=pip_env(),
+        )
+    except subprocess.TimeoutExpired as exc:
+        return False, describe_failure(command, result=exc, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
-        log_event("install", f"pip could not run: {exc}")
-        return False
-    if result.returncode != 0:
-        tail = [line[:200] for line in (result.stderr or result.stdout or "").strip().splitlines()[-3:]]
-        log_event("install", f"pip failed ({result.returncode}): {' / '.join(tail)}")
-        return False
-    return True
+        return False, describe_failure(command, exc=exc)
+    if getattr(result, "returncode", 1) != 0:
+        return False, describe_failure(command, result=result)
+    return True, ""
 
 
-def verify(version: str, timeout: float = 120.0) -> bool:
+def run_pip(args: list, timeout: float, stage: str) -> tuple[bool, str]:
+    """Run one pip install and return (worked, why not)."""
+    command = [
+        sys.executable, "-m", "pip", "install", "--no-input",
+        "--disable-pip-version-check", *args,
+    ]
+    log_event(stage, " ".join(command))
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, env=pip_env(),
+        )
+    except subprocess.TimeoutExpired as exc:
+        reason = describe_failure(command, result=exc, timeout=timeout)
+        log_event(stage, reason)
+        return False, reason
+    except (OSError, subprocess.SubprocessError) as exc:
+        reason = describe_failure(command, exc=exc)
+        log_event(stage, reason)
+        return False, reason
+    if getattr(result, "returncode", 0) != 0:
+        reason = describe_failure(command, result=result)
+        log_event(stage, reason)
+        detail = output_tail(result, lines=6, width=400)
+        if detail and detail not in reason:
+            # The panel gets one line; the log keeps the rest of what it said.
+            log_event(stage, f"output: {detail}")
+        return False, reason
+    return True, ""
+
+
+def ensure_challenge_scripts(timeout: float = 600.0) -> bool:
+    """Add yt-dlp-ejs, the challenge scripts YouTube's signed URLs need.
+
+    A ``pip install yt-dlp==X`` has no challenge scripts, so the engine asks
+    for them once at startup instead of waiting for the next release. They are
+    a small pure-Python package with no dependencies, installed on their own:
+    the ``[default]`` extra would drag in brotli, requests, pycryptodomex and
+    websockets as well, and a wheel that does not match the user's Python turns
+    a working install into a failed one.
+    """
+    ok, reason = run_pip(["--upgrade", "--no-deps", "yt-dlp-ejs"], timeout, "install")
+    if ok:
+        log_event("install", "challenge scripts (yt-dlp-ejs) are installed")
+        return True
+    log_event("install", f"could not add the challenge scripts: {reason}")
+    return False
+
+
+def install(version: str, timeout: float = 600.0) -> tuple[bool, str]:
+    """Install one release. Returns (worked, why not).
+
+    ``--no-deps`` first: yt-dlp itself is a single pure-Python wheel with no
+    required dependencies, so the common case installs without a resolver and
+    without a C build. The ``[default]`` extra is the fallback for a machine
+    that wants the rest of it, and the challenge scripts are installed
+    separately either way, because they are what YouTube playback needs.
+    """
+    ready, why = preflight_pip()
+    if not ready:
+        log_event("install", f"cannot update the downloader: {why}")
+        return False, f"cannot update the downloader: {why}"
+    ok, reason = run_pip(["--upgrade", "--no-deps", f"yt-dlp=={version}"], timeout, "install")
+    if not ok:
+        log_event("install", "retrying with the full set of extras")
+        full_ok, full_reason = run_pip(
+            ["--upgrade", f"yt-dlp[default]=={version}"], timeout, "install"
+        )
+        if not full_ok:
+            return False, f"plain install: {reason} | full install: {full_reason}"
+    if not ensure_challenge_scripts(timeout=timeout):
+        # The downloader is new and works; the scripts can still be fetched from
+        # GitHub at playback time, so this is a note, not a rollback.
+        log_event("install", f"yt-dlp {version} installed without the challenge scripts")
+    return True, ""
+
+
+def verify(version: str, timeout: float = 120.0) -> tuple[bool, str]:
     """A new release has to import and report the version it was installed as."""
     command = [sys.executable, "-c", "import yt_dlp; print(yt_dlp.version.__version__)"]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, env=pip_env(),
+        )
+    except subprocess.TimeoutExpired as exc:
+        reason = describe_failure(command, result=exc, timeout=timeout)
+        log_event("verify", reason)
+        return False, reason
     except (OSError, subprocess.SubprocessError) as exc:
-        log_event("verify", f"could not run the check: {exc}")
-        return False
-    reported = (result.stdout or "").strip()
+        reason = describe_failure(command, exc=exc)
+        log_event("verify", reason)
+        return False, reason
+    reported = plain_text(result.stdout or "").strip()
     # PyPI calls a release "2026.12.6" and the module can report "2026.12.06".
     # Comparing the strings made a good install look broken, so every release
     # with a single-digit month or day was installed and rolled straight back.
@@ -323,12 +480,21 @@ def verify(version: str, timeout: float = 120.0) -> bool:
         parse_version(reported) == parse_version(version)
     )
     if result.returncode != 0 or not same_release:
+        if result.returncode != 0:
+            reason = f"it would not import: {describe_failure(command, result=result)}"
+        elif reported:
+            reason = f"it reports {reported} instead of {version}"
+        else:
+            reason = (
+                "it printed no version at all: "
+                + describe_failure(command, result=result)
+            )
         log_event(
             "verify",
             f"yt-dlp {version} did not pass its check (exit {result.returncode}, said {reported or 'nothing'})",
         )
-        return False
-    return True
+        return False, reason
+    return True, ""
 
 
 # ── the update itself ────────────────────────────────────────────────────
@@ -338,7 +504,13 @@ def check_and_update(force: bool = False) -> dict:
     with _LOCK:
         state = read_state()
         now = time.time()
-        if not force and now - float(state.get("last_check") or 0) < CHECK_INTERVAL_SECONDS:
+        since = now - float(state.get("last_check") or 0)
+        wait = (
+            RETRY_AFTER_FAILURE_SECONDS
+            if state.get("last_result") in ("rolled_back", "no-backup")
+            else CHECK_INTERVAL_SECONDS
+        )
+        if not force and since < wait:
             return {"status": "skipped", "reason": "checked recently"}
 
         current = installed_version()
@@ -357,12 +529,33 @@ def check_and_update(force: bool = False) -> dict:
             log_event("update", f"kept yt-dlp {current}: no copy of it could be saved first")
             return {"status": "failed", "reason": "could not save the working copy", "current": current}
 
-        if not install(latest) or not verify(latest):
+        installed_ok, reason = install(latest)
+        stage = "install"
+        if installed_ok:
+            installed_ok, reason = verify(latest)
+            stage = "verify"
+        if not installed_ok:
             restored = restore_backup(current)
-            state.update({"previous": None, "pending_restart": False, "last_result": "rolled_back"})
+            updates = {
+                "previous": None,
+                "pending_restart": False,
+                "last_result": "rolled_back",
+                # The popup has to be able to say why, not just "rolled_back".
+                "last_error": {"at": now, "stage": stage, "version": latest, "message": reason},
+            }
+            if restored:
+                # Only claim a version when the saved copy is really back.
+                updates["current"] = restored
+            state.update(updates)
             write_state(state)
-            log_event("rollback", f"yt-dlp {latest} did not pass its check; kept {restored or current}")
-            return {"status": "rolled_back", "from": current, "to": latest, "restored": restored or current}
+            log_event(
+                "rollback",
+                f"yt-dlp {latest} did not pass its check; kept {restored or current} ({stage}: {reason})",
+            )
+            return {
+                "status": "rolled_back", "from": current, "to": latest,
+                "restored": restored or current, "reason": reason, "stage": stage,
+            }
 
         state.update({
             "current": latest,
@@ -370,6 +563,8 @@ def check_and_update(force: bool = False) -> dict:
             "updated_at": now,
             "pending_restart": True,
             "last_result": "updated",
+            # A working update wipes the reason the last one failed.
+            "last_error": None,
         })
         history = list(state.get("history") or [])
         history.append({"at": now, "from": current, "to": latest, "result": "updated"})
@@ -407,6 +602,16 @@ def note_extraction_failure(video_id: str = "") -> str | None:
         # an update that was undone, until the next engine start cleared it.
         "pending_restart": False,
         "last_result": "rolled_back",
+        "last_error": {
+            "at": now,
+            "stage": "playback",
+            "version": state.get("latest"),
+            "message": (
+                "video "
+                + (video_id or "playback")
+                + " stopped working after the update, so the previous downloader was put back"
+            ),
+        },
     })
     history = list(state.get("history") or [])
     history.append({"at": now, "from": state.get("latest"), "to": previous,
@@ -444,12 +649,28 @@ def clear_pending_restart_on_start() -> bool:
 
 def state_summary() -> dict:
     state = read_state()
+    error = state.get("last_error") or {}
+    rolled_back = state.get("last_result") == "rolled_back"
+    message = str(error.get("message") or "").strip()
+    failed = state.get("last_result") in ("rolled_back", "failed")
+    if failed and not message:
+        # A state file written by an engine that only kept the code. Saying so
+        # is honest, and the retry below replaces it with the real reason.
+        message = (
+            "that attempt was recorded by an earlier engine build, which did not keep the "
+            "reason; the engine retries it and will record what happens"
+        )
     return {
         "installed": installed_version(),
         "latest": state.get("latest"),
         "pending_restart": bool(state.get("pending_restart")),
         "last_result": state.get("last_result"),
-        "rolled_back_to": state.get("current") if state.get("last_result") == "rolled_back" else None,
+        "rolled_back_to": (state.get("current") or installed_version()) if rolled_back else None,
+        # Why the last attempt did not stick, so the popup can print the reason
+        # instead of a bare "rolled_back".
+        "last_error": (message or None) if failed else None,
+        "last_error_stage": (error.get("stage") or None) if failed else None,
+        "last_error_version": (error.get("version") or None) if failed else None,
         "checked_at": state.get("last_check"),
     }
 
@@ -489,8 +710,31 @@ def start_background_updater() -> None:
                     # for that: the engine asks its launcher to restart it as
                     # soon as the download queue is empty.
                     on_updated(result)
+                delay = CHECK_INTERVAL_SECONDS
+                if isinstance(result, dict) and result.get("status") in ("rolled_back", "failed"):
+                    delay = RETRY_AFTER_FAILURE_SECONDS
             except Exception as exc:  # noqa: BLE001 - the updater must never kill the engine
-                log_event("check", f"update check failed: {exc}")
-            time.sleep(CHECK_INTERVAL_SECONDS)
+                log_event("check", f"update check failed: {exc!r}")
+                # A check that dies without writing state leaves the panel
+                # showing an old result and no way to tell what happened.
+                try:
+                    failed = read_state()
+                    failed.update({
+                        "last_result": "failed",
+                        "last_error": {
+                            "at": time.time(),
+                            "stage": "crash",
+                            "version": failed.get("latest"),
+                            "message": (
+                                "the update check itself failed: "
+                                f"{exc.__class__.__name__}: {exc!r}"
+                            ),
+                        },
+                    })
+                    write_state(failed)
+                except Exception:  # noqa: BLE001 - reporting must not raise either
+                    pass
+                delay = RETRY_AFTER_FAILURE_SECONDS
+            time.sleep(delay)
 
     threading.Thread(target=loop, name="ytdlp-updater", daemon=True).start()

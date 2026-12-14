@@ -6,7 +6,7 @@ dependencies = [
     "fastapi>=0.93.0",
     "imageio-ffmpeg>=0.6.0",
     "uvicorn",
-    "yt-dlp",
+    "yt-dlp[default]",
 ]
 requires-python = ">=3.10"
 
