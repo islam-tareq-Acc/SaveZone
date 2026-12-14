@@ -271,6 +271,15 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
                 if child_python.lower().endswith("pythonw.exe"):
                     child_python = child_python[:-len("pythonw.exe")] + "python.exe"
             with (state_dir / "engine.log").open("a", encoding="utf-8") as engine_log:
+                # Install a recorded update here, in a process that has not
+                # imported yt-dlp, before the child that will import it exists.
+                try:
+                    subprocess.run(
+                        [child_python, "-B", str(PROJECT_DIR / "preflight_install.py")],
+                        cwd=PROJECT_DIR, env=env, stdout=engine_log,
+                        stderr=subprocess.STDOUT, timeout=900, check=False)
+                except Exception as exc:  # noqa: BLE001 - the engine must still start
+                    logger.warning("Pre-flight install did not run: %r", exc)
                 child = subprocess.Popen(
                     [child_python, "-B", "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
                      "--port", str(port), "--no-access-log", "--timeout-graceful-shutdown", "8"],

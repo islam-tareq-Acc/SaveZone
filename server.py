@@ -34,7 +34,7 @@ except Exception as _ytdlp_import_error:  # noqa: BLE001
     import yt_dlp  # noqa: F811
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from platform_paths import downloads_dir, settings_dir, state_dir
 
@@ -224,12 +224,12 @@ async def lifespan(app: FastAPI):
     # A restart on the version that was just installed finishes the update; the
     # popup stops saying "restart to finish the update" from here.
     engine_updates.clear_pending_restart_on_start()
-    # A release the background check recorded is installed now, at the one
-    # moment that has no playback and no download by definition: before any
-    # yt-dlp work is served. Until it finishes, every yt-dlp entry point
-    # answers 503, so nothing runs against a half-swapped install. A failure
-    # leaves the engine up on the old version and says install_failed.
-    start_pending_install()
+    # The install does not happen here. The launchers run preflight_install.py
+    # before they start this process, so the files are swapped while no process
+    # that has imported yt_dlp exists. This process only reports the state, and
+    # closes its yt-dlp routes while a pre-flight that is still running (a
+    # second start) is swapping files underneath it.
+    watch_preflight_install()
     # Background only: a slow or offline PyPI never delays the first request.
     # The check records a release and nothing else: the footer button is the
     # only thing that restarts the engine mid-session, and the next start
@@ -1435,6 +1435,52 @@ def collect_and_dedupe_formats(info: dict) -> dict:
     }
 
 
+# Every route that runs yt-dlp. The install window closes all of them, and
+# tests/test_install_window.py fails if a route that touches yt-dlp is missing
+# from this set.
+YTDLP_ROUTES = frozenset({
+    "/formats/{video_id}",
+    "/link/formats",
+    "/link/start",
+    "/start_download/{video_id}",
+    "/playlist/start",
+    "/link/playlist/start",
+    "/stream/{video_id}",
+    "/audio/{video_id}",
+    "/playlist/info",
+    "/subtitles/{video_id}",
+    "/downloads/{dl_id}/resume",
+    "/playlist/batches/{batch_id}/resume",
+})
+
+
+# The routes that must keep answering while the install window is closed:
+# reading the installed version is not running yt-dlp, and the popup needs them
+# to show what is happening.
+ALWAYS_OPEN_ROUTES = frozenset({"/ping", "/diagnostics", "/downloads/status"})
+
+_INSTALL_WINDOW_PATHS = tuple(
+    re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$") for path in YTDLP_ROUTES
+)
+
+
+@app.middleware("http")
+async def install_window_middleware(request: Request, call_next):
+    """503 for every yt-dlp route while the files are being swapped.
+
+    It runs before validation and auth, so a route with a missing parameter
+    still answers "installing", not "422".
+    """
+    if install_in_progress():
+        path = request.url.path.rstrip("/") or "/"
+        if any(pattern.match(path) for pattern in _INSTALL_WINDOW_PATHS):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "SaveZone is installing the downloader update. Try again in a moment."},
+            )
+    return await call_next(request)
+
+
 @app.get("/formats/{video_id}")
 def get_formats(
     video_id: str, x_savezone_auth: str | None = Header(default=None)
@@ -1546,34 +1592,43 @@ def refuse_during_install() -> None:
         )
 
 
-def start_pending_install() -> bool:
-    """Install a recorded release now, in the background, before any work.
+def preflight_marker_path():
+    """The file a running pre-flight install holds open."""
+    return engine_updates.settings_dir() / "installing"
 
-    Returns False when there is nothing to install. The thread clears the
-    window when it is done, so the 503s stop by themselves.
+
+def watch_preflight_install() -> bool:
+    """Close the yt-dlp routes while a pre-flight install is still running.
+
+    The launchers run the install before starting the engine, so normally there
+    is nothing to watch. This covers the case of a second start while the first
+    is still installing: the new process serves /ping and the popup, and
+    answers 503 to anything that would load yt-dlp until the marker is gone.
     """
-    target = engine_updates.pending_install_version()
-    if not target:
+    marker = preflight_marker_path()
+    if not marker.exists():
         return False
     _set_install_in_progress(True)
     logger = logging.getLogger("uvicorn.error")
-    logger.info("Installing downloader %s before serving any work", target)
+    logger.info("An install is already running; yt-dlp routes are closed until it ends")
 
-    def run() -> None:
-        try:
-            outcome = engine_updates.apply_pending_install()
-            logger.info("Startup install: %s", outcome.get("status"))
-            if outcome.get("status") == "updated":
-                # The new files are in place and nothing has run yet, so the
-                # popup does not need to ask for another restart.
-                engine_updates.clear_pending_restart_on_start()
-        except Exception as exc:  # noqa: BLE001 - the engine must still come up
-            logger.warning("Startup install failed: %r", exc)
-        finally:
-            _set_install_in_progress(False)
+    def wait_for_it() -> None:
+        while marker.exists():
+            time.sleep(1)
+        _set_install_in_progress(False)
+        logger.info("The install finished; yt-dlp routes are open again")
 
-    threading.Thread(target=run, name="savezone-install", daemon=True).start()
+    threading.Thread(target=wait_for_it, name="savezone-install-watch", daemon=True).start()
     return True
+
+
+def launcher_advice() -> str:
+    """The sentence that names this platform's launcher, not Windows' everywhere."""
+    launcher = "START_SaveZone.cmd" if os.name == "nt" else "./run_engine.sh"
+    return (
+        "SaveZone was started without its launcher, so it cannot restart itself. "
+        f"Start it with {launcher}."
+    )
 
 
 def is_supervised() -> bool:
@@ -1605,9 +1660,10 @@ def refuse_if_restarting() -> None:
 def _close_paused_downloads() -> int:
     """Close paused rows when a restart is accepted.
 
-    A paused download does not block the restart, and it does not survive one:
-    the queue lives in memory. Marking it cancelled here means the popup shows
-    a closed row instead of a ghost that can never move.
+    Paused work never blocks the restart - it is not work in progress - and it
+    cannot survive one either: the queue lives in memory. Marking it cancelled
+    here means the popup shows a closed row instead of a ghost that can never
+    move again.
     """
     closed = 0
     with _downloads_lock:
@@ -1625,11 +1681,13 @@ def _close_paused_downloads() -> int:
 
 
 def request_engine_restart(reason: str = "requested") -> dict:
-    """Ask the engine to restart itself at the first safe moment.
+    """Restart the engine because someone pressed the button.
 
-    "Safe" means no download is working and no audio is playing. With no
-    supervisor the request is recorded and nothing else happens: the process
-    must not exit into a void.
+    The press is the only thing that starts this: nothing about an update
+    restarts the engine, and playback is not counted. What it will not do is
+    destroy a download, so a drain waits for the ones that are working and
+    leaves when the last finishes. With no supervisor nothing is recorded and
+    nothing exits: the process must not leave into a void.
     """
     global _restart_watcher_started
     logger = logging.getLogger("uvicorn.error")
@@ -1734,7 +1792,7 @@ async def engine_restart_endpoint(
         # engine back. Say so instead of exiting.
         raise HTTPException(
             status_code=409,
-            detail="SaveZone was started without its launcher, so it cannot restart itself. Start it with START_SaveZone.cmd.",
+            detail=launcher_advice(),
         )
     reason = ""
     if isinstance(body, dict):
@@ -1776,6 +1834,7 @@ def playlist_info(
     the client passes refresh=true (explicit re-resolve).
     """
     require_auth(x_savezone_auth)
+    refuse_during_install()
     playlist_id = sanitize_playlist_id(playlist_id)
 
     if not refresh:
@@ -2107,6 +2166,7 @@ def get_subtitles(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     video_id = sanitize_video_id(video_id)
     langs = parse_langs(lang) or parse_langs(get_subtitle_settings()["langs"])
     cache_key = f"{video_id}:{','.join(langs)}"
@@ -3237,6 +3297,7 @@ async def playlist_batch_resume(
     batch_id: str, x_savezone_auth: str | None = Header(default=None)
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     with _batches_lock:
         batch = PLAYLIST_BATCHES.get(batch_id)
         if batch is None:
@@ -3269,6 +3330,7 @@ async def resume_download(
     dl_id: str, x_savezone_auth: str | None = Header(default=None)
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
 
     with _downloads_lock:
         if dl_id not in ACTIVE_DOWNLOADS or ACTIVE_DOWNLOADS[dl_id]["state"] not in [

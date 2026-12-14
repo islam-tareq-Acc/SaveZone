@@ -273,6 +273,16 @@ start_server() {
     return 1
 }
 
+# Install a recorded downloader update before the engine starts, in a process
+# that has not imported yt-dlp: that is what keeps an old core in memory from
+# ever meeting new files on disk.
+preflight_install() {
+    local py="$PROJECT_DIR/.venv/bin/python"
+    [ -x "$py" ] || py="$PYTHON_BIN"
+    [ -x "$py" ] || return 0
+    ( cd "$PROJECT_DIR" && "$py" -B preflight_install.py ) >> "$LOG_FILE" 2>&1 || true
+}
+
 start_server_once() {
     local start_time
     start_time=$(date +%s)
@@ -285,6 +295,7 @@ start_server_once() {
     fi
 
     if [[ -x "$PROJECT_DIR/.venv/bin/python" ]]; then
+        preflight_install
         "$PROJECT_DIR/.venv/bin/python" -m uvicorn server:app \
             --host "$SERVER_HOST" \
             --port "$SERVER_PORT" \

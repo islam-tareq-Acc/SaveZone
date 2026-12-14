@@ -217,3 +217,29 @@ See [LICENSE](LICENSE) for details.
 The version is 1.1.0, and it stays 1.1.0.
 
 Changes to this build do not bump the number, and the branch that goes to the upstream repository carries the same number, so the two are never out of step.
+
+
+## What SaveZone downloads by itself
+
+Three things leave this machine's disk or network footprint, all of them for YouTube playback. Each one can be refused.
+
+### 1. yt-dlp-ejs, YouTube's challenge scripts
+
+- **What:** a small pure-Python package (`yt-dlp-ejs`, a few hundred KB), installed with pip from PyPI.
+- **Why:** since late 2025 YouTube signs its stream URLs with a JavaScript challenge. Without the scripts that solve it, the clients that hand over audio-only formats answer with an empty list and playback ends as "no playable audio".
+- **Where:** PyPI, package `yt-dlp-ejs`, no other dependency is pulled in.
+- **Refuse it:** set `SAVEZONE_NO_CHALLENGE_SCRIPTS=1`, or `"challenge_scripts_download": false` in the engine's `settings.json`. Nothing is downloaded; the Diagnostics panel says challenge scripts are off and YouTube playback may fail.
+
+### 2. Deno 2.9.9, the JavaScript runtime
+
+- **What:** one archive, about 45 MB, unpacked into the engine's state folder (`%LOCALAPPDATA%\SaveZone\js-runtime` on Windows, `~/.local/state/savezone/js-runtime` elsewhere).
+- **Why:** the challenge above is JavaScript, so yt-dlp needs a runtime to run it.
+- **Where:** `https://github.com/denoland/deno/releases/download/v2.9.9/<asset>`, one pinned build rather than "latest".
+- **Checksum:** the sha256 of each asset is pinned in `js_runtime.py`. An archive that does not match is refused and nothing is written.
+- **Refuse it:** set `SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1`, or `"js_runtime_download": false` in `settings.json`. Nothing is downloaded, the engine runs on whatever runtime it can find on the machine, and the panel says challenge scripts may fail without one.
+
+### 3. The downloader update (yt-dlp itself)
+
+- **What:** a newer `yt-dlp` wheel from PyPI, only when the background check finds one.
+- **When it installs:** at the next engine start, by a pre-flight step in the launcher, in a process that has not loaded yt-dlp. It never installs under a running engine.
+- **Refuse it:** set `SAVEZONE_NO_UPDATE_CHECK=1`; the check never runs, so nothing is recorded and nothing is installed.

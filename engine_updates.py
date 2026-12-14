@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from contextlib import contextmanager
 import logging
 import os
 import re
@@ -411,6 +412,94 @@ def run_pip(args: list, timeout: float, stage: str) -> tuple[bool, str]:
     return True, ""
 
 
+def challenge_scripts_enabled() -> bool:
+    """Is the engine allowed to fetch yt-dlp-ejs, YouTube's challenge scripts?
+
+    Refusing is documented and real: SAVEZONE_NO_CHALLENGE_SCRIPTS=1 in the
+    environment, or "challenge_scripts_download": false in settings.json.
+    Without them YouTube's signed stream URLs cannot be produced, so the panel
+    says plainly what will fail.
+    """
+    if os.environ.get("SAVEZONE_NO_CHALLENGE_SCRIPTS", "").strip() not in ("", "0", "false", "False"):
+        return False
+    try:
+        data = json.loads((settings_dir() / "settings.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - no settings file means the default
+        return True
+    return bool(data.get("challenge_scripts_download", True))
+
+
+# How long a second installer waits for the first one before giving up. The
+# pre-flight can run for minutes on a slow network; waiting is right, but not
+# for ever.
+INSTALL_LOCK_TIMEOUT = 900.0
+_local_lock = threading.Lock()
+_install_depth = 0
+
+
+def install_lock_path():
+    return settings_dir() / "install.lock"
+
+
+@contextmanager
+def install_lock(timeout: float | None = None):
+    """One installer at a time, across processes.
+
+    The pre-flight runs from the launcher while an engine may still be up from
+    an older start, and the challenge scripts can be installed at the same
+    time. Two pip runs into the same venv is how a half-written package
+    happens, so whoever gets the lock installs and the other one waits.
+    """
+    # Re-entrant inside one process: install() asks for the challenge scripts,
+    # which installs through pip as well, and a plain file lock would make the
+    # outer installer wait for itself until the timeout.
+    global _install_depth
+    with _local_lock:
+        if _install_depth:
+            _install_depth += 1
+            nested = True
+        else:
+            nested = False
+    if nested:
+        try:
+            yield True
+        finally:
+            with _local_lock:
+                _install_depth -= 1
+        return
+    path = install_lock_path()
+    deadline = time.time() + (INSTALL_LOCK_TIMEOUT if timeout is None else timeout)
+    held = False
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if time.time() >= deadline:
+                log_event("install", "another install is still running; not starting a second one")
+                yield False
+                return
+            time.sleep(0.5)
+            continue
+        try:
+            os.write(fd, str(os.getpid()).encode())
+        finally:
+            os.close(fd)
+        held = True
+        break
+    with _local_lock:
+        _install_depth = 1
+    try:
+        yield True
+    finally:
+        with _local_lock:
+            _install_depth = 0
+        if held:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def ensure_challenge_scripts(timeout: float = 600.0) -> bool:
     """Add yt-dlp-ejs, the challenge scripts YouTube's signed URLs need.
 
@@ -421,7 +510,17 @@ def ensure_challenge_scripts(timeout: float = 600.0) -> bool:
     websockets as well, and a wheel that does not match the user's Python turns
     a working install into a failed one.
     """
-    ok, reason = run_pip(["--upgrade", "--no-deps", "yt-dlp-ejs"], timeout, "install")
+    if not challenge_scripts_enabled():
+        log_event(
+            "install",
+            "challenge scripts (yt-dlp-ejs) were not downloaded, because that is turned off; "
+            "YouTube playback may fail without them",
+        )
+        return False
+    with install_lock() as mine:
+        if not mine:
+            return False
+        ok, reason = run_pip(["--upgrade", "--no-deps", "yt-dlp-ejs"], timeout, "install")
     if ok:
         log_event("install", "challenge scripts (yt-dlp-ejs) are installed")
         return True
@@ -565,6 +664,13 @@ def apply_pending_install() -> dict:
     and the engine still restarts, on the old version, with last_result
     "install_failed" so the popup can say what happened.
     """
+    with install_lock() as mine:
+        if not mine:
+            return {"status": "busy", "current": installed_version()}
+        return _apply_pending_install_locked()
+
+
+def _apply_pending_install_locked() -> dict:
     with _LOCK:
         state = read_state()
         target = state.get("pending_install")

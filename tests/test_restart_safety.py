@@ -218,54 +218,37 @@ def test_the_503_says_what_is_happening(endpoints):
     assert "moment" in body["detail"]
 
 
-# ── 3. a recorded release is installed at the next start ─────────────────
+# ── 3. the startup install moved to the launcher ─────────────────────────
+# tests/test_preflight_install.py proves the install now runs in the launcher,
+# before any process that imports yt_dlp exists. What stays here is the window
+# the engine keeps for a pre-flight that is still running.
 
 
-def test_a_pending_install_is_started_at_startup(monkeypatch, tmp_path):
-    monkeypatch.setattr(server.engine_updates, "pending_install_version", lambda: "2026.12.12")
-    ran = []
-
-    class Immediate:
-        def __init__(self, target=None, name=None, daemon=None):
-            pass
-
-        def start(self):
-            ran.append("started")
-
-    monkeypatch.setattr(server.threading, "Thread", Immediate)
-
-    assert server.start_pending_install() is True
-    assert ran == ["started"]
-    assert server.install_in_progress() is True, "the window is open until the thread closes it"
-    server._set_install_in_progress(False)
-
-
-def test_nothing_recorded_means_no_install_window(monkeypatch):
-    monkeypatch.setattr(server.engine_updates, "pending_install_version", lambda: None)
-    assert server.start_pending_install() is False
-    assert server.install_in_progress() is False
-
-
-def test_a_failed_startup_install_leaves_the_engine_up(monkeypatch, tmp_path):
-    """The old version keeps serving, and the state says install_failed."""
-    import json
-
+def test_the_engine_watches_a_preflight_that_is_still_running(monkeypatch, tmp_path):
     monkeypatch.setattr(server.engine_updates, "settings_dir", lambda: tmp_path)
-    (tmp_path / server.engine_updates.STATE_FILE_NAME).write_text(
-        json.dumps({"pending_install": "2026.12.12", "pending_restart": True}), encoding="utf-8"
-    )
-    monkeypatch.setattr(server.engine_updates, "installed_version", lambda: "2026.12.6")
-    monkeypatch.setattr(server.engine_updates, "save_backup", lambda v: tmp_path / "backup")
-    monkeypatch.setattr(server.engine_updates, "install", lambda v, **k: (False, "pip said no"))
-    monkeypatch.setattr(server.engine_updates, "restore_backup", lambda v=None: "2026.12.6")
-    monkeypatch.setattr(server.threading, "Thread", _RunsNow)
-    server._set_install_in_progress(False)
+    import time as _t
 
-    assert server.start_pending_install() is True
-    state = json.loads((tmp_path / server.engine_updates.STATE_FILE_NAME).read_text(encoding="utf-8"))
-    assert state["last_result"] == "install_failed"
-    assert state["last_error"]["message"] == "pip said no"
-    assert server.install_in_progress() is False, "the window closes even when the install fails"
+    real_sleep = _t.sleep  # captured before the stub replaces it everywhere
+    marker = tmp_path / "installing"
+    marker.write_text("1", encoding="utf-8")
+    # The watcher spins without sleeping, so the marker decides when it ends.
+    monkeypatch.setattr(server.time, "sleep", lambda *_: None)
+
+    assert server.watch_preflight_install() is True
+    assert server.install_in_progress() is True, "the yt-dlp routes are closed while it runs"
+
+    marker.unlink()
+    for _ in range(200):
+        if not server.install_in_progress():
+            break
+        real_sleep(0.01)
+    assert server.install_in_progress() is False, "and open again once the marker is gone"
+
+
+def test_no_preflight_means_no_window(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.engine_updates, "settings_dir", lambda: tmp_path)
+    assert server.watch_preflight_install() is False
+    assert server.install_in_progress() is False
 
 
 class _RunsNow:
