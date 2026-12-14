@@ -1889,6 +1889,13 @@ body.expanded {
   font-weight: 500;
   text-decoration: none;
 }
+.footer-credits #engineVersionLabel {
+  /* The update note is a button inside this line. With the tiny inherited line
+     box it used to land on top of the version when it wrapped, so give the line
+     room and let the button take the next row when it does not fit. */
+  line-height: 1.7;
+}
+
 
 .footer-credits a:hover {
   color: var(--accent-primary);

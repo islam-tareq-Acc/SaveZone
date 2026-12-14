@@ -227,8 +227,8 @@ async def lifespan(app: FastAPI):
     # Background only: a slow or offline PyPI never delays the first request.
     # A new downloader takes effect only in a new process: let the launcher
     # restart this one as soon as nothing is downloading.
-    engine_updates.on_updated = lambda result: request_engine_restart(
-        f"downloader updated to {result.get('to') or 'a newer version'}"
+    engine_updates.on_release_available = lambda result: request_engine_restart(
+        "downloader update available"
     )
     engine_updates.start_background_updater()
     # YouTube's signed stream URLs need a JavaScript runtime; a normal Windows
@@ -1282,6 +1282,9 @@ async def ping():
             # A restart is on its way (an update landed or he asked for one):
             # the popup says so instead of showing a dead engine.
             "restart_pending": restart_pending(),
+            # Without a supervisor the footer button cannot work; the popup
+            # disables it and says why instead of failing when pressed.
+            "supervised": is_supervised(),
             # Video downloads merge two streams; without ffmpeg they fail.
             # The popup says so before the attempt instead of after.
             "ffmpeg_ok": ffmpeg_available()}
@@ -1480,6 +1483,9 @@ async def clear_download_history(x_savezone_auth: str | None = Header(default=No
 # the queue to drain, then exits with the code the launcher treats as planned.
 _restart_lock = threading.Lock()
 _restart_requested = threading.Event()
+# Requested is not the same as going. The gate below closes only on the commit:
+# blockers empty, files about to be swapped, the process on its way out.
+_restart_committed = threading.Event()
 _restart_reason: list[str] = []
 _restart_watcher_started = False
 
@@ -1538,6 +1544,44 @@ def is_supervised() -> bool:
     return os.environ.get("SAVEZONE_SUPERVISED") == "1"
 
 
+def refuse_if_restarting() -> None:
+    """No new work once the restart has committed: it would be cut in half.
+
+    A request that is still waiting for playback or a download to finish is not
+    that moment. Refusing there turned "a video is playing" into "links are
+    broken", because the wait lasts as long as the playback does. Only the
+    commit - nothing playing, nothing downloading, files about to be swapped -
+    closes the door, and it stays closed until the process exits.
+    """
+    if restart_committed():
+        raise HTTPException(
+            status_code=409,
+            detail="The engine is restarting to install an update. Try again in a moment.",
+        )
+
+
+def _close_paused_downloads() -> int:
+    """Close paused rows when a restart is accepted.
+
+    A paused download does not block the restart, and it does not survive one:
+    the queue lives in memory. Marking it cancelled here means the popup shows
+    a closed row instead of a ghost that can never move.
+    """
+    closed = 0
+    with _downloads_lock:
+        for download in ACTIVE_DOWNLOADS.values():
+            if download.get("state") == "paused":
+                download["state"] = "cancelled"
+                download["action"] = "cancelled"
+                download["speed"] = "Cancelled"
+                closed += 1
+    if closed:
+        logging.getLogger("uvicorn.error").info(
+            "Restart accepted: %s paused download(s) closed", closed
+        )
+    return closed
+
+
 def request_engine_restart(reason: str = "requested") -> dict:
     """Ask the engine to restart itself at the first safe moment.
 
@@ -1546,30 +1590,41 @@ def request_engine_restart(reason: str = "requested") -> dict:
     must not exit into a void.
     """
     global _restart_watcher_started
+    logger = logging.getLogger("uvicorn.error")
+    supervised = is_supervised()
+    if not supervised:
+        # An unsupervised engine can never restart: nothing would bring it back.
+        # So it does not record a request either. Recording one used to arm the
+        # gate with no watcher to ever clear it, and every link answered 409
+        # until the process died. It says pending, and keeps serving.
+        logger.info(
+            "Restart requested (%s) but nothing supervises this engine; staying up", reason
+        )
+        return {
+            "status": "pending",
+            "supervised": False,
+            "blockers": restart_blockers(),
+            "downloads": active_download_count(),
+            "reason": reason,
+        }
+    _close_paused_downloads()
     blockers = restart_blockers()
     with _restart_lock:
         first = not _restart_requested.is_set()
         if first:
             _restart_reason.append(reason)
         _restart_requested.set()
-        supervised = is_supervised()
-        if supervised and not _restart_watcher_started:
+        if not _restart_watcher_started:
             _restart_watcher_started = True
             threading.Thread(target=_restart_watcher, daemon=True).start()
-    logger = logging.getLogger("uvicorn.error")
-    if not supervised:
-        logger.info(
-            "Restart requested (%s) but nothing supervises this engine; staying up", reason
-        )
-    else:
-        logger.info(
-            "Restart requested (%s); %s",
-            reason,
-            "waiting for " + ", ".join(blockers) if blockers else "starting now",
-        )
+    logger.info(
+        "Restart requested (%s); %s",
+        reason,
+        "waiting for " + ", ".join(blockers) if blockers else "starting now",
+    )
     return {
-        "status": "waiting" if blockers else ("restarting" if supervised else "pending"),
-        "supervised": supervised,
+        "status": "waiting" if blockers else "restarting",
+        "supervised": True,
         "blockers": blockers,
         "downloads": active_download_count(),
         "reason": _restart_reason[-1] if _restart_reason else reason,
@@ -1577,7 +1632,13 @@ def request_engine_restart(reason: str = "requested") -> dict:
 
 
 def restart_pending() -> bool:
+    """A restart has been asked for: it is waiting or it is going."""
     return _restart_requested.is_set()
+
+
+def restart_committed() -> bool:
+    """The restart has decided to go: the files are being swapped right now."""
+    return _restart_committed.is_set()
 
 
 def _restart_watcher() -> None:
@@ -1601,6 +1662,19 @@ def _restart_watcher() -> None:
         # must not happen, however the request arrived.
         logger.info("Restart not applied: no supervisor is running this engine")
         return
+    # Committed: nothing is playing and nothing is downloading, so the files are
+    # about to be swapped. From here on no new work may start, until the process
+    # is gone. Everything before this moment kept serving.
+    _restart_committed.set()
+    # The install belongs here, not in the background: this process is about to
+    # be replaced by one that starts on the new files, so the running engine
+    # never mixes an old core with new extractor files on disk.
+    try:
+        outcome = engine_updates.apply_pending_install()
+        logger.info("Restart install: %s", outcome.get("status"))
+    except Exception as exc:  # noqa: BLE001 - a restart must not be lost to this
+        logger.warning("Restart install failed: %r", exc)
+        outcome = {"status": "install_failed", "reason": repr(exc)}
     logger.info("Restarting the engine now: nothing is downloading or playing")
     engine_restart.note_restart(STATE_DIR, (_restart_reason[-1] if _restart_reason else "requested"))
     # Give the log a moment to reach disk, then leave the way the launcher
@@ -1623,6 +1697,13 @@ async def engine_restart_endpoint(
     and the launcher brings it back.
     """
     require_auth(x_savezone_auth)
+    if not is_supervised():
+        # Without a launcher, a restart is a shutdown with nothing to bring the
+        # engine back. Say so instead of exiting.
+        raise HTTPException(
+            status_code=409,
+            detail="SaveZone was started without its launcher, so it cannot restart itself. Start it with START_SaveZone.cmd.",
+        )
     reason = ""
     if isinstance(body, dict):
         reason = str(body.get("reason") or "")
@@ -2484,6 +2565,7 @@ def get_link_formats(
     listing cannot quietly use cookies he said no to.
     """
     require_auth(x_savezone_auth)
+    refuse_if_restarting()
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
     url = resolve_link_url(url)
@@ -2581,6 +2663,7 @@ def start_link_download(
     neither the saved session nor cookies the run itself receives touch it.
     """
     require_auth(x_savezone_auth)
+    refuse_if_restarting()
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
     url = resolve_link_url(url)
@@ -2881,6 +2964,7 @@ async def playlist_start(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    refuse_if_restarting()
     playlist_id = sanitize_playlist_id(body.playlist_id)
     if body.kind not in ("audio", "video"):
         raise HTTPException(status_code=400, detail="kind must be audio or video")

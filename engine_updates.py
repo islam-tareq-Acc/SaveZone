@@ -500,14 +500,21 @@ def verify(version: str, timeout: float = 120.0) -> tuple[bool, str]:
 # ── the update itself ────────────────────────────────────────────────────
 
 def check_and_update(force: bool = False) -> dict:
-    """Look for a newer release, install it, verify it, undo it if it is bad."""
+    """Look for a newer release and record it. Install nothing.
+
+    Installing a release into the venv a running engine is using is the defect
+    the review found: yt-dlp lazy-loads its extractors, so the process keeps the
+    old core in memory while the files on disk are new. The release is recorded
+    here, and the install happens inside the restart sequence, in a process that
+    is about to be replaced by one that starts on the new files.
+    """
     with _LOCK:
         state = read_state()
         now = time.time()
         since = now - float(state.get("last_check") or 0)
         wait = (
             RETRY_AFTER_FAILURE_SECONDS
-            if state.get("last_result") in ("rolled_back", "no-backup")
+            if state.get("last_result") in ("install_failed", "no-backup")
             else CHECK_INTERVAL_SECONDS
         )
         if not force and since < wait:
@@ -523,55 +530,91 @@ def check_and_update(force: bool = False) -> dict:
             write_state(state)
             return {"status": "up-to-date", "current": current, "latest": latest}
 
-        if not save_backup(current):
-            state["last_result"] = "no-backup"
-            write_state(state)
-            log_event("update", f"kept yt-dlp {current}: no copy of it could be saved first")
-            return {"status": "failed", "reason": "could not save the working copy", "current": current}
-
-        installed_ok, reason = install(latest)
-        stage = "install"
-        if installed_ok:
-            installed_ok, reason = verify(latest)
-            stage = "verify"
-        if not installed_ok:
-            restored = restore_backup(current)
-            updates = {
-                "previous": None,
-                "pending_restart": False,
-                "last_result": "rolled_back",
-                # The popup has to be able to say why, not just "rolled_back".
-                "last_error": {"at": now, "stage": stage, "version": latest, "message": reason},
-            }
-            if restored:
-                # Only claim a version when the saved copy is really back.
-                updates["current"] = restored
-            state.update(updates)
-            write_state(state)
-            log_event(
-                "rollback",
-                f"yt-dlp {latest} did not pass its check; kept {restored or current} ({stage}: {reason})",
-            )
-            return {
-                "status": "rolled_back", "from": current, "to": latest,
-                "restored": restored or current, "reason": reason, "stage": stage,
-            }
-
+        # A release that already failed its install is recorded again, but it
+        # does not ask for another restart by itself: an engine that restarts
+        # itself every hour to retry a bad release would keep cutting playback
+        # for nothing. The button stays, so the retry is the user's call.
+        retry_after_failure = state.get("last_result") == "install_failed"
         state.update({
-            "current": latest,
-            "previous": current,
-            "updated_at": now,
+            "pending_install": latest,
             "pending_restart": True,
-            "last_result": "updated",
-            # A working update wipes the reason the last one failed.
+            "last_result": "available",
             "last_error": None,
         })
-        history = list(state.get("history") or [])
-        history.append({"at": now, "from": current, "to": latest, "result": "updated"})
-        state["history"] = history[-20:]
         write_state(state)
-        log_event("update", f"yt-dlp {current} -> {latest}; the next engine start uses it")
-        return {"status": "updated", "from": current, "to": latest}
+        log_event("update", f"yt-dlp {latest} is available; it installs when the engine restarts")
+        return {
+            "status": "available", "current": current, "to": latest,
+            "ask_restart": not retry_after_failure,
+        }
+
+
+def apply_pending_install() -> dict:
+    """Install the recorded release, inside the restart sequence.
+
+    Called by the restart path once nothing is playing or downloading: save the
+    working copy, install, verify. A release that fails its check is rolled back
+    and the engine still restarts, on the old version, with last_result
+    "install_failed" so the popup can say what happened.
+    """
+    with _LOCK:
+        state = read_state()
+        target = state.get("pending_install")
+        current = installed_version()
+        if not target:
+            return {"status": "nothing", "current": current}
+        now = time.time()
+
+        if not save_backup(current):
+            state.update({
+                "last_result": "install_failed",
+                "pending_install": None,
+                "pending_restart": True,
+                "last_error": {
+                    "at": now, "stage": "backup", "version": target,
+                    "message": "a copy of the working downloader could not be saved, so nothing was installed",
+                },
+            })
+            write_state(state)
+            log_event("update", f"kept yt-dlp {current}: no copy of it could be saved first")
+            return {"status": "install_failed", "reason": "could not save the working copy"}
+
+        ok, reason = install(target)
+        stage = "install"
+        if ok:
+            ok, reason = verify(target)
+            stage = "verify"
+
+        if ok:
+            state.update({
+                "current": target,
+                "previous": current,
+                "updated_at": now,
+                "pending_install": None,
+                "pending_restart": True,
+                "last_result": "updated",
+                "last_error": None,
+            })
+            write_state(state)
+            log_event("update", f"yt-dlp {current} -> {target}; the restart finishes it")
+            return {"status": "updated", "from": current, "to": target}
+
+        restored = restore_backup(current)
+        state.update({
+            # The release stays pending: the restart that just failed is over,
+            # and the button is how the user asks for another try.
+            "pending_restart": True,
+            "last_result": "install_failed",
+            "last_error": {"at": now, "stage": stage, "version": target, "message": reason},
+        })
+        if restored:
+            state["current"] = restored
+        write_state(state)
+        log_event("update", f"yt-dlp {target} did not pass its check; kept {restored or current} ({stage}: {reason})")
+        return {
+            "status": "install_failed", "from": current, "to": target,
+            "restored": restored or current, "reason": reason, "stage": stage,
+        }
 
 
 def note_extraction_failure(video_id: str = "") -> str | None:
@@ -636,6 +679,11 @@ def clear_pending_restart_on_start() -> bool:
         state = read_state()
         if not state.get("pending_restart"):
             return False
+        if state.get("last_result") != "updated":
+            # The restart happened, but not to install a new downloader: an
+            # install that failed also restarts, and it must not be reported as
+            # a finished update.
+            return False
         running = installed_version()
         wanted = state.get("current")
         if not parse_version(running) or parse_version(running) != parse_version(wanted):
@@ -652,7 +700,7 @@ def state_summary() -> dict:
     error = state.get("last_error") or {}
     rolled_back = state.get("last_result") == "rolled_back"
     message = str(error.get("message") or "").strip()
-    failed = state.get("last_result") in ("rolled_back", "failed")
+    failed = state.get("last_result") in ("rolled_back", "failed", "install_failed")
     if failed and not message:
         # A state file written by an engine that only kept the code. Saying so
         # is honest, and the retry below replaces it with the real reason.
@@ -664,6 +712,7 @@ def state_summary() -> dict:
         "installed": installed_version(),
         "latest": state.get("latest"),
         "pending_restart": bool(state.get("pending_restart")),
+        "pending_install": state.get("pending_install"),
         "last_result": state.get("last_result"),
         "rolled_back_to": (state.get("current") or installed_version()) if rolled_back else None,
         # Why the last attempt did not stick, so the popup can print the reason
@@ -675,14 +724,14 @@ def state_summary() -> dict:
     }
 
 
-def _ignore_update(result: dict) -> None:
+def _ignore_release(result: dict) -> None:
     return None
 
 
-# Who to tell when a new downloader was installed. The engine swaps this for
-# its own restart request; the default does nothing (a bare updater is still
-# usable on its own).
-on_updated = _ignore_update
+# Told when a release is available, so the engine can ask for the same restart
+# the footer button asks for. It never installs and never exits by itself: the
+# one path out of the process is the restart request.
+on_release_available = _ignore_release
 
 
 def start_background_updater() -> None:
@@ -704,14 +753,13 @@ def start_background_updater() -> None:
         while True:
             try:
                 result = check_and_update()
-                if isinstance(result, dict) and result.get("status") == "updated":
-                    # The new downloader only exists for a process that starts
-                    # after this one. Nobody should have to open a CMD window
-                    # for that: the engine asks its launcher to restart it as
-                    # soon as the download queue is empty.
-                    on_updated(result)
+                if isinstance(result, dict) and result.get("status") == "available" and result.get("ask_restart"):
+                    # Nothing was installed. Ask for the restart that installs
+                    # it, through the same path the button uses. A release that
+                    # just failed its install waits for the user instead.
+                    on_release_available(result)
                 delay = CHECK_INTERVAL_SECONDS
-                if isinstance(result, dict) and result.get("status") in ("rolled_back", "failed"):
+                if isinstance(result, dict) and result.get("status") in ("install_failed", "failed"):
                     delay = RETRY_AFTER_FAILURE_SECONDS
             except Exception as exc:  # noqa: BLE001 - the updater must never kill the engine
                 log_event("check", f"update check failed: {exc!r}")

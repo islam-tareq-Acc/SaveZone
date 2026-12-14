@@ -51,56 +51,61 @@ def test_an_up_to_date_engine_installs_nothing(monkeypatch, settings):
     assert read_state(settings)["last_result"] == "up-to-date"
 
 
-def test_a_newer_release_is_installed_and_verified(monkeypatch, settings):
+def test_a_newer_release_is_recorded_not_installed(monkeypatch, settings):
+    """The check records the release; the install belongs to the restart.
+
+    Installing into the venv of a running engine is the defect the review
+    found, so the check must not touch the installed downloader at all.
+    """
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
     monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
-    monkeypatch.setattr(engine_updates, "save_backup", lambda v: settings / "backup")
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
-    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: pytest.fail("the check installs nothing"))
+    monkeypatch.setattr(engine_updates, "save_backup", lambda v: pytest.fail("the check backs nothing up"))
 
     result = engine_updates.check_and_update()
-    assert result == {"status": "updated", "from": "2026.10.26", "to": "2026.12.6"}
+    assert result == {"status": "available", "current": "2026.10.26", "to": "2026.12.6", "ask_restart": True}
     state = read_state(settings)
-    assert state["current"] == "2026.12.6"
-    assert state["previous"] == "2026.10.26"
+    assert state["pending_install"] == "2026.12.6"
     assert state["pending_restart"] is True
-    assert state["history"][-1]["result"] == "updated"
+    assert state["last_result"] == "available"
     log = (settings / engine_updates.LOG_FILE_NAME).read_text(encoding="utf-8")
-    assert "2026.10.26 -> 2026.12.6" in log
+    assert "2026.12.6 is available" in log
 
 
-def test_a_release_that_fails_its_check_is_undone(monkeypatch, settings):
+def test_a_release_that_fails_its_check_is_undone_at_restart_time(monkeypatch, settings):
+    """A bad release is rolled back by the restart sequence, not by the check."""
     restored = []
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
-    monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
     monkeypatch.setattr(engine_updates, "save_backup", lambda v: settings / "backup")
     monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
     monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (False, "it reports 2026.10.26 instead of 2026.12.6"))
     monkeypatch.setattr(engine_updates, "restore_backup", lambda v=None: restored.append(v) or "2026.10.26")
+    engine_updates.write_state({"pending_install": "2026.12.6"})
 
-    result = engine_updates.check_and_update()
-    assert result["status"] == "rolled_back"
+    result = engine_updates.apply_pending_install()
+    assert result["status"] == "install_failed"
     assert restored == ["2026.10.26"], "the saved copy is put back"
     state = read_state(settings)
-    assert state["pending_restart"] is False
-    assert state["last_result"] == "rolled_back"
+    assert state["last_result"] == "install_failed"
+    assert state["pending_restart"] is True, "it still restarts, on the old version"
     # The popup has to say why, so the reason is kept, not only logged.
     assert "2026.10.26 instead of 2026.12.6" in state["last_error"]["message"]
     assert state["last_error"]["stage"] == "verify"
     summary = engine_updates.state_summary()
     assert summary["last_error"] == state["last_error"]["message"]
-    assert summary["rolled_back_to"] == "2026.10.26"
 
 
-def test_no_backup_means_no_update(monkeypatch, settings):
+def test_no_backup_means_nothing_is_installed(monkeypatch, settings):
+    engine_updates.write_state({"pending_install": "2026.12.6"})
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
-    monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.6")
     monkeypatch.setattr(engine_updates, "save_backup", lambda v: None)
     monkeypatch.setattr(engine_updates, "install", lambda v, **k: pytest.fail("must not install without a backup"))
 
-    result = engine_updates.check_and_update()
-    assert result["status"] == "failed"
-    assert read_state(settings)["last_result"] == "no-backup"
+    result = engine_updates.apply_pending_install()
+    assert result["status"] == "install_failed"
+    state = read_state(settings)
+    assert state["last_result"] == "install_failed"
+    assert "could not be saved" in state["last_error"]["message"]
 
 
 def test_the_check_is_not_repeated_on_every_start(monkeypatch, settings):

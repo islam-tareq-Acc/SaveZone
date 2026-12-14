@@ -14,11 +14,15 @@ import engine_restart
 import server
 
 AUTH = {"x_savezone_auth": server.API_AUTH_TOKEN}
+# Over HTTP the header name is literal, so it needs its dashes: the dict
+# above is for calling the handlers directly with keyword arguments.
+HTTP_AUTH = {"X-SaveZone-Auth": server.API_AUTH_TOKEN}
 
 
 @pytest.fixture(autouse=True)
 def clean_state(monkeypatch, tmp_path):
     server._restart_requested.clear()
+    server._restart_committed.clear()
     server._restart_reason.clear()
     server._restart_watcher_started = False
     server.ACTIVE_DOWNLOADS.clear()
@@ -27,6 +31,7 @@ def clean_state(monkeypatch, tmp_path):
     monkeypatch.setenv("SAVEZONE_SUPERVISED", "1")
     yield
     server._restart_requested.clear()
+    server._restart_committed.clear()
     server._restart_reason.clear()
     server._restart_watcher_started = False
     server.ACTIVE_DOWNLOADS.clear()
@@ -124,7 +129,8 @@ def test_without_a_supervisor_it_stays_up_and_reports_the_update(monkeypatch):
     assert result["supervised"] is False
     assert result["status"] == "pending"
     assert exits == [], "nothing may exit, and the watcher must not even start"
-    assert server.restart_pending() is True, "the popup still says a restart is pending"
+    assert server.restart_pending() is False, "a request nothing can carry out is not recorded"
+    assert server.restart_committed() is False
 
 
 def test_the_watcher_refuses_to_exit_without_a_supervisor(monkeypatch):
@@ -185,6 +191,119 @@ def test_the_updater_uses_the_same_path_as_the_button(monkeypatch, tmp_path):
     server.ACTIVE_DOWNLOADS["dl"] = {"state": "in_progress"}
     seen = []
     monkeypatch.setattr(server, "_restart_watcher", lambda: seen.append(True))
-    result = server.engine_updates.on_updated({"status": "updated", "to": "2026.12.12"})
+    result = server.engine_updates.on_release_available({"status": "available", "to": "2026.12.12"})
     assert result["status"] == "waiting", "an update never cuts a download either"
     assert seen == [True], "the watcher is waiting in the background"
+
+
+# ── 6. the gate closes on the commit, never on the wait ──────────────────
+# The reviewer's two points: an engine that can never restart must never close
+# its links, and an engine that is only waiting for playback to stop must keep
+# serving until the moment it really goes.
+
+
+@pytest.fixture
+def endpoints(monkeypatch, tmp_path):
+    """The three gated endpoints with their real work stubbed out."""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(server, "SETTINGS_FILE", tmp_path / "cfg" / "settings.json")
+    monkeypatch.setattr(server, "SAVE_PATH", tmp_path / "dl")
+    monkeypatch.setattr(server.engine_updates, "start_background_updater", lambda: None)
+    monkeypatch.setattr(server, "resolve_link_url", lambda url: url)
+    monkeypatch.setattr(server, "ensure_link_allowed", lambda url: None)
+    monkeypatch.setattr(server, "is_adult_result", lambda info: False)
+    monkeypatch.setattr(server, "extract_link_info", lambda url, **k: {"title": "T"})
+    monkeypatch.setattr(
+        server, "collect_and_dedupe_formats",
+        lambda info: {"audio_formats": [], "video_formats": [],
+                      "audio_formats_all": [], "video_formats_all": []},
+    )
+    monkeypatch.setattr(server, "begin_download_entry", lambda *a, **k: ("dl-1", False))
+    monkeypatch.setattr(server, "run_single_download", lambda *a, **k: None)
+    monkeypatch.setattr(
+        server, "extract_playlist_entries",
+        lambda *a, **k: ("PL", [{"video_id": "abc12345678", "title": "one"}]),
+    )
+    monkeypatch.setattr(server, "playlist_batch_worker", lambda *a, **k: None)
+    with server._batches_lock:
+        server.PLAYLIST_BATCHES.clear()
+    with TestClient(server.app) as client:
+        yield client
+    # The batch a served request creates never runs here (the worker is stubbed),
+    # so it would sit in the registry and answer 409 to the next test's playlist.
+    with server._batches_lock:
+        server.PLAYLIST_BATCHES.clear()
+
+
+def _statuses(client):
+    """The three gated endpoints, each asked for the smallest real thing.
+
+    The batch registry is emptied first: a running batch answers 409 of its own,
+    and that must never be mistaken for the restart gate closing.
+    """
+    with server._batches_lock:
+        server.PLAYLIST_BATCHES.clear()
+    return {
+        "formats": client.get(
+            "/link/formats", params={"url": "https://clips.example.com/watch/abc"}, headers=HTTP_AUTH
+        ).status_code,
+        "download": client.get(
+            "/link/start", params={"url": "https://clips.example.com/watch/abc"}, headers=HTTP_AUTH
+        ).status_code,
+        "playlist": client.post(
+            "/playlist/start", json={"playlist_id": "PLabcdefghij", "kind": "audio"}, headers=HTTP_AUTH
+        ).status_code,
+    }
+
+
+def test_an_unsupervised_engine_keeps_serving_links(endpoints, monkeypatch):
+    """No launcher means no restart, so the gate must never close."""
+    monkeypatch.delenv("SAVEZONE_SUPERVISED", raising=False)
+
+    assert _statuses(endpoints) == {"formats": 200, "download": 200, "playlist": 200}
+
+    server.request_engine_restart("downloader update available")
+
+    assert server.restart_pending() is False, "nothing is on its way when nothing can carry it out"
+    assert server.restart_committed() is False
+    assert _statuses(endpoints) == {"formats": 200, "download": 200, "playlist": 200}, (
+        "an engine that can never restart must not refuse work for the rest of its life"
+    )
+
+
+def test_a_waiting_restart_keeps_serving_and_the_commit_closes_the_door(endpoints, monkeypatch):
+    """Waiting for playback is not the moment: the files are not being swapped."""
+    playing = {"now": 1}
+    monkeypatch.setattr(server, "playback_stream_count", lambda: playing["now"])
+    real_watcher = server._restart_watcher
+    # The request must not start its own thread here: this test drives the
+    # watcher itself so it can see the moment it commits.
+    monkeypatch.setattr(server, "_restart_watcher", lambda: None)
+
+    result = server.request_engine_restart("downloader update available")
+    assert result["status"] == "waiting"
+    assert _statuses(endpoints) == {"formats": 200, "download": 200, "playlist": 200}, (
+        "a video playing must not turn into links that answer 409"
+    )
+
+    # Playback ends: the watcher now decides to go.
+    seen = []
+
+    def fake_sleep(_seconds):
+        playing["now"] = 0
+        seen.append(server.restart_committed())
+
+    monkeypatch.setattr(server.time, "sleep", fake_sleep)
+    monkeypatch.setattr(server.os, "_exit", lambda code: seen.append(code))
+    monkeypatch.setattr(server.logging, "shutdown", lambda: None)
+    monkeypatch.setattr(server.engine_updates, "apply_pending_install", lambda: {"status": "nothing"})
+
+    real_watcher()
+
+    assert seen[0] is False, "it was not committed while it was still waiting"
+    assert server.restart_committed() is True, "it commits once nothing is playing or downloading"
+    assert _statuses(endpoints) == {"formats": 409, "download": 409, "playlist": 409}, (
+        "the door closes for the file swap and stays closed"
+    )

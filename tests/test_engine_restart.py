@@ -67,7 +67,7 @@ def test_the_marker_is_consumed_once_by_the_launcher(tmp_path):
     assert engine_restart.consume_restart_marker(tmp_path) is None
 
 
-def test_the_updater_asks_for_a_restart_after_it_installs_one(monkeypatch, tmp_path):
+def test_the_updater_asks_for_a_restart_when_a_release_is_available(monkeypatch, tmp_path):
     """The engine wires the updater's callback to its own restart request."""
     monkeypatch.setattr(server, "SETTINGS_DIR", tmp_path / "cfg")
     monkeypatch.setattr(server, "SETTINGS_FILE", tmp_path / "cfg" / "settings.json")
@@ -79,8 +79,8 @@ def test_the_updater_asks_for_a_restart_after_it_installs_one(monkeypatch, tmp_p
     with TestClient(server.app):
         pass
 
-    assert engine_updates.on_updated is not engine_updates._ignore_update
-    engine_updates.on_updated({"status": "updated", "to": "2026.12.6"})
+    assert engine_updates.on_release_available is not engine_updates._ignore_release
+    engine_updates.on_release_available({"status": "available", "to": "2026.12.6"})
     assert server.restart_pending() is True
 
 

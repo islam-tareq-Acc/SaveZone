@@ -885,8 +885,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const bdi = document.createElement('bdi');
         bdi.textContent = String(data.version)
           + (data.ytdlp_version ? ' · yt-dlp ' + String(data.ytdlp_version) : '');
+        // The version goes straight after the word "Engine"; the update note
+        // and any warning follow it, so the line reads in that order.
+        el.appendChild(bdi);
         const update = data.ytdlp_update || {};
-        if (update.pending_restart || data.restart_pending) {
+        if (update.pending_install || update.pending_restart || data.restart_pending) {
           // The engine installs a newer downloader in the background; it only
           // takes effect in a new process. Nobody should have to find a CMD
           // window for that, so the note is a button: it asks the engine to
@@ -894,10 +897,21 @@ document.addEventListener('DOMContentLoaded', () => {
           const restartBtn = document.createElement('button');
           restartBtn.id = 'engineRestartBtn';
           restartBtn.type = 'button';
-          restartBtn.textContent = ' · ' + szT('engine_restart_btn');
+          restartBtn.textContent = ' · ' + szT('engine_update_restart_btn');
           restartBtn.style.cssText = 'background:none;border:1px solid #2f7d32;color:#2f7d32;'
             + 'border-radius:6px;padding:1px 6px;font-size:9px;cursor:pointer;margin-inline-start:4px;';
           restartBtn.addEventListener('click', () => restartEngine(restartBtn));
+          if (data.supervised === false) {
+            // Without a launcher a restart is a shutdown: say so instead of
+            // offering a button that cannot work.
+            restartBtn.disabled = true;
+            restartBtn.style.borderColor = 'var(--text-muted)';
+            restartBtn.style.color = 'var(--text-muted)';
+            restartBtn.style.cursor = 'default';
+            restartBtn.title = szT('engine_no_supervisor');
+          } else {
+            restartBtn.title = szT('engine_restart_warning');
+          }
           el.appendChild(restartBtn);
         } else if (data.ytdlp_stale) {
           // The downloader behind the engine is what YouTube breaks first, and
@@ -910,7 +924,6 @@ document.addEventListener('DOMContentLoaded', () => {
             : 'yt-dlp is old — run START_SaveZone.cmd to update it';
           el.appendChild(warn);
         }
-        el.appendChild(bdi);
       }
     })
     .catch(() => { });

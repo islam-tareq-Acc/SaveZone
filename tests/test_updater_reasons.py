@@ -136,10 +136,11 @@ def test_a_failed_install_keeps_the_reason(monkeypatch, settings):
         Result(returncode=1, stderr="ERROR: No matching distribution found for yt-dlp[default]==2026.12.12"),
     ])
     monkeypatch.setattr(engine_updates, "subprocess", stub)
+    engine_updates.write_state({"pending_install": "2026.12.12", "pending_restart": True})
 
-    result = engine_updates.check_and_update()
+    result = engine_updates.apply_pending_install()
 
-    assert result["status"] == "rolled_back"
+    assert result["status"] == "install_failed"
     assert result["stage"] == "install"
     state = read_state(settings)
     assert "No matching distribution found" in state["last_error"]["message"]
@@ -186,9 +187,10 @@ def test_a_good_update_clears_the_old_reason(monkeypatch, settings):
     monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
     monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
 
-    assert engine_updates.check_and_update()["status"] == "updated"
+    assert engine_updates.check_and_update()["status"] == "available"
+    assert read_state(settings)["last_error"] is None, "recording a release clears the old failure"
 
-    assert read_state(settings)["last_error"] is None
+    assert engine_updates.apply_pending_install()["status"] == "updated"
     assert engine_updates.state_summary()["last_error"] is None
 
 
@@ -317,9 +319,10 @@ def test_a_rollback_keeps_the_command_when_pip_says_nothing(monkeypatch, setting
         run=lambda *a, **k: Result(returncode=0, stdout="pip 26.1\n"), SubprocessError=Exception
     )
     monkeypatch.setattr(engine_updates, "subprocess", stub)
+    engine_updates.write_state({"pending_install": "2026.12.12", "pending_restart": True})
 
-    result = engine_updates.check_and_update()
-    assert result["status"] == "rolled_back"
+    result = engine_updates.apply_pending_install()
+    assert result["status"] == "install_failed"
     assert result["reason"].strip(), "the panel must never get an empty reason"
     assert engine_updates.state_summary()["last_error"].strip()
 
@@ -337,7 +340,7 @@ def test_a_reasonless_rollback_from_an_older_build_is_explained(settings):
 
 def test_a_failed_update_is_retried_long_before_the_daily_check(monkeypatch, settings):
     (settings / engine_updates.STATE_FILE_NAME).write_text(json.dumps({
-        "last_result": "rolled_back",
+        "last_result": "install_failed",
         # Just over an hour: the daily check would still skip this, the retry does not.
         "last_check": __import__("time").time() - 3700,
     }), encoding="utf-8")
@@ -347,5 +350,5 @@ def test_a_failed_update_is_retried_long_before_the_daily_check(monkeypatch, set
 
     result = engine_updates.check_and_update()
 
-    assert called == ["check"], "a rollback is retried within the hour, not tomorrow"
+    assert called == ["check"], "a failed install is retried within the hour, not tomorrow"
     assert result["status"] == "up-to-date"

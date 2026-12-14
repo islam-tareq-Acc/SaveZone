@@ -14,6 +14,27 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _reset_restart_state():
+    """The engine's restart flags live on the module, so they outlive a test.
+
+    A test that commits a restart would otherwise leave the link gate closed for
+    every test after it, and the failure would look like a broken endpoint
+    rather than leftover state.
+    """
+    import server
+
+    def clear():
+        server._restart_requested.clear()
+        server._restart_committed.clear()
+        server._restart_reason.clear()
+        server._restart_watcher_started = False
+
+    clear()
+    yield
+    clear()
+
+
 @pytest.fixture
 def temp_dir(tmp_path: Path) -> Generator[Path, None, None]:
     """Provide a clean temporary directory for tests."""
