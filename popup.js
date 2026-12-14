@@ -877,6 +877,14 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((data) => {
       const el = document.getElementById('engineVersionLabel');
       if (data && data.version) window._lastEngineVersion = String(data.version);
+      if (data && data.installing) {
+        // The engine is swapping the downloader right now and answers 503 to
+        // everything that needs it; say so where the version is shown.
+        const note = document.createElement('bdi');
+        note.textContent = ' · ' + szT('engine_installing');
+        note.style.color = '#c47f17';
+        el && el.appendChild(note);
+      }
       if (data && data.instance) window._lastEngineInstance = String(data.instance);
       if (data && typeof data.ffmpeg_ok === 'boolean') window._lastFfmpegOk = data.ffmpeg_ok;
       if (el && data && data.version) {
@@ -956,7 +964,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const update = ping.ytdlp_update || {};
         const instance = String(ping.instance || '');
         const changed = instance && before && instance !== before;
-        if (changed && !update.pending_restart && !ping.restart_pending) {
+        // A new engine installs the recorded release before it serves anything,
+        // so wait for that window to close as well: "done" must mean usable.
+        if (changed && !update.pending_restart && !ping.restart_pending && !ping.installing) {
           window._lastEngineInstance = instance;
           button.textContent = ' · ' + szT('engine_restart_done');
           button.style.borderColor = 'var(--accent-success)';
@@ -1911,6 +1921,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dl.state === 'failed') return `not available: ${dl.detail || 'the download failed'} (retries on the next start)`;
     if (dl.state === 'unavailable') return `not available: ${dl.detail || 'no build for this system'}`;
     if (dl.state === 'done') return `downloaded but not usable: ${dl.detail || 'unknown reason'}`;
+    if (dl.state === 'disabled') {
+      return 'none, and downloading one is turned off: YouTube challenge scripts may fail without a runtime';
+    }
     return 'none found yet (it downloads on engine start)';
   }
 

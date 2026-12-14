@@ -549,6 +549,14 @@ def check_and_update(force: bool = False) -> dict:
         }
 
 
+def pending_install_version() -> str | None:
+    """The release the next start has to install, if there is one."""
+    with _LOCK:
+        state = read_state()
+    target = state.get("pending_install")
+    return str(target) if target else None
+
+
 def apply_pending_install() -> dict:
     """Install the recorded release, inside the restart sequence.
 
@@ -728,9 +736,10 @@ def _ignore_release(result: dict) -> None:
     return None
 
 
-# Told when a release is available, so the engine can ask for the same restart
-# the footer button asks for. It never installs and never exits by itself: the
-# one path out of the process is the restart request.
+# Nothing is told here any more. The check only records a release: the footer
+# button is the only thing that restarts the engine mid-session, and a pending
+# install is applied at the next start, before any work is served. _ignore_release
+# stays as the default for a bare updater that is run on its own.
 on_release_available = _ignore_release
 
 
@@ -753,11 +762,10 @@ def start_background_updater() -> None:
         while True:
             try:
                 result = check_and_update()
-                if isinstance(result, dict) and result.get("status") == "available" and result.get("ask_restart"):
-                    # Nothing was installed. Ask for the restart that installs
-                    # it, through the same path the button uses. A release that
-                    # just failed its install waits for the user instead.
-                    on_release_available(result)
+                # A release is only recorded. Nothing asks for a restart: the
+                # next engine start installs it before serving any work, and
+                # the footer button is there for someone who does not want to
+                # wait for that.
                 delay = CHECK_INTERVAL_SECONDS
                 if isinstance(result, dict) and result.get("status") in ("install_failed", "failed"):
                     delay = RETRY_AFTER_FAILURE_SECONDS

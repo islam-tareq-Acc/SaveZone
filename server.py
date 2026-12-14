@@ -224,12 +224,16 @@ async def lifespan(app: FastAPI):
     # A restart on the version that was just installed finishes the update; the
     # popup stops saying "restart to finish the update" from here.
     engine_updates.clear_pending_restart_on_start()
+    # A release the background check recorded is installed now, at the one
+    # moment that has no playback and no download by definition: before any
+    # yt-dlp work is served. Until it finishes, every yt-dlp entry point
+    # answers 503, so nothing runs against a half-swapped install. A failure
+    # leaves the engine up on the old version and says install_failed.
+    start_pending_install()
     # Background only: a slow or offline PyPI never delays the first request.
-    # A new downloader takes effect only in a new process: let the launcher
-    # restart this one as soon as nothing is downloading.
-    engine_updates.on_release_available = lambda result: request_engine_restart(
-        "downloader update available"
-    )
+    # The check records a release and nothing else: the footer button is the
+    # only thing that restarts the engine mid-session, and the next start
+    # installs whatever was recorded.
     engine_updates.start_background_updater()
     # YouTube's signed stream URLs need a JavaScript runtime; a normal Windows
     # install has none, so fetch one once in the background. Nothing waits on
@@ -1282,6 +1286,9 @@ async def ping():
             # A restart is on its way (an update landed or he asked for one):
             # the popup says so instead of showing a dead engine.
             "restart_pending": restart_pending(),
+            # An update is being installed right now: the popup says so instead
+            # of showing a slow engine that answers 503 to everything.
+            "installing": install_in_progress(),
             # Without a supervisor the footer button cannot work; the popup
             # disables it and says why instead of failing when pressed.
             "supervised": is_supervised(),
@@ -1433,6 +1440,7 @@ def get_formats(
     video_id: str, x_savezone_auth: str | None = Header(default=None)
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     video_id = sanitize_video_id(video_id)
 
     try:
@@ -1483,9 +1491,9 @@ async def clear_download_history(x_savezone_auth: str | None = Header(default=No
 # the queue to drain, then exits with the code the launcher treats as planned.
 _restart_lock = threading.Lock()
 _restart_requested = threading.Event()
-# Requested is not the same as going. The gate below closes only on the commit:
-# blockers empty, files about to be swapped, the process on its way out.
-_restart_committed = threading.Event()
+# Asked for is not the same as going: while a download drains, links keep
+# working. The gate closes only once the engine has decided to leave.
+_restart_going = threading.Event()
 _restart_reason: list[str] = []
 _restart_watcher_started = False
 
@@ -1506,30 +1514,66 @@ def active_download_count() -> int:
         )
 
 
-# ── what a restart must not cut ──────────────────────────────────────────
-# A restart swaps the process under the user, so it waits for the two things
-# that would be cut in half: a download that is working, and audio that is
-# playing. Playback is counted from the relay itself, so it stops counting the
-# moment the browser stops reading.
-_playback_lock = threading.Lock()
-_active_audio_streams = 0
+# ── the install window ───────────────────────────────────────────────────
+# An update is installed at the next engine start, before any yt-dlp work is
+# served: that is the one moment with no playback and no download by
+# definition, so nothing has to be counted and nothing has to be interrupted
+# mid-session. While the files are being swapped, every entry point that would
+# run yt-dlp answers 503 instead of working against a half-swapped install.
+# /ping, the downloads status and the diagnostics stay open, because the popup
+# needs them to show what is happening.
+_install_lock = threading.Lock()
+_install_in_progress = False
 
 
-def playback_stream_count() -> int:
-    with _playback_lock:
-        return _active_audio_streams
+def install_in_progress() -> bool:
+    with _install_lock:
+        return _install_in_progress
 
 
-def restart_blockers() -> list[str]:
-    """Everything that is busy enough to postpone a restart, in plain words."""
-    blockers = []
-    downloads = active_download_count()
-    if downloads:
-        blockers.append(f"{downloads} download(s) still running")
-    playing = playback_stream_count()
-    if playing:
-        blockers.append("audio is playing")
-    return blockers
+def _set_install_in_progress(value: bool) -> None:
+    global _install_in_progress
+    with _install_lock:
+        _install_in_progress = value
+
+
+def refuse_during_install() -> None:
+    """503 for anything that would run yt-dlp while the files are swapped."""
+    if install_in_progress():
+        raise HTTPException(
+            status_code=503,
+            detail="SaveZone is installing the downloader update. Try again in a moment.",
+        )
+
+
+def start_pending_install() -> bool:
+    """Install a recorded release now, in the background, before any work.
+
+    Returns False when there is nothing to install. The thread clears the
+    window when it is done, so the 503s stop by themselves.
+    """
+    target = engine_updates.pending_install_version()
+    if not target:
+        return False
+    _set_install_in_progress(True)
+    logger = logging.getLogger("uvicorn.error")
+    logger.info("Installing downloader %s before serving any work", target)
+
+    def run() -> None:
+        try:
+            outcome = engine_updates.apply_pending_install()
+            logger.info("Startup install: %s", outcome.get("status"))
+            if outcome.get("status") == "updated":
+                # The new files are in place and nothing has run yet, so the
+                # popup does not need to ask for another restart.
+                engine_updates.clear_pending_restart_on_start()
+        except Exception as exc:  # noqa: BLE001 - the engine must still come up
+            logger.warning("Startup install failed: %r", exc)
+        finally:
+            _set_install_in_progress(False)
+
+    threading.Thread(target=run, name="savezone-install", daemon=True).start()
+    return True
 
 
 def is_supervised() -> bool:
@@ -1545,15 +1589,13 @@ def is_supervised() -> bool:
 
 
 def refuse_if_restarting() -> None:
-    """No new work once the restart has committed: it would be cut in half.
+    """No new work in the moment between "leave now" and the process leaving.
 
-    A request that is still waiting for playback or a download to finish is not
-    that moment. Refusing there turned "a video is playing" into "links are
-    broken", because the wait lasts as long as the playback does. Only the
-    commit - nothing playing, nothing downloading, files about to be swapped -
-    closes the door, and it stays closed until the process exits.
+    A press that is still draining a download is not that moment: refusing
+    there would turn "a download is running" into "links are broken" for as
+    long as the download lasts.
     """
-    if restart_committed():
+    if restart_going():
         raise HTTPException(
             status_code=409,
             detail="The engine is restarting to install an update. Try again in a moment.",
@@ -1591,99 +1633,89 @@ def request_engine_restart(reason: str = "requested") -> dict:
     """
     global _restart_watcher_started
     logger = logging.getLogger("uvicorn.error")
-    supervised = is_supervised()
-    if not supervised:
+    if not is_supervised():
         # An unsupervised engine can never restart: nothing would bring it back.
-        # So it does not record a request either. Recording one used to arm the
-        # gate with no watcher to ever clear it, and every link answered 409
-        # until the process died. It says pending, and keeps serving.
+        # So it does not record a request either, and keeps serving normally.
         logger.info(
             "Restart requested (%s) but nothing supervises this engine; staying up", reason
         )
         return {
             "status": "pending",
             "supervised": False,
-            "blockers": restart_blockers(),
             "downloads": active_download_count(),
             "reason": reason,
         }
+    # A working download is drained, not destroyed: paused, finished,
+    # cancelled, error and already_exists are not work in progress and never
+    # hold this up. Playback is not counted at all - the button says playback
+    # stops, and pressing it is a choice.
     _close_paused_downloads()
-    blockers = restart_blockers()
     with _restart_lock:
-        first = not _restart_requested.is_set()
-        if first:
+        if not _restart_requested.is_set():
             _restart_reason.append(reason)
         _restart_requested.set()
-        if not _restart_watcher_started:
-            _restart_watcher_started = True
-            threading.Thread(target=_restart_watcher, daemon=True).start()
+    downloads = active_download_count()
     logger.info(
         "Restart requested (%s); %s",
         reason,
-        "waiting for " + ", ".join(blockers) if blockers else "starting now",
+        f"waiting for {downloads} download(s) to finish" if downloads else "leaving now",
     )
+    threading.Thread(target=_drain_then_restart, name="savezone-restart", daemon=True).start()
     return {
-        "status": "waiting" if blockers else "restarting",
+        "status": "waiting" if downloads else "restarting",
         "supervised": True,
-        "blockers": blockers,
-        "downloads": active_download_count(),
+        "downloads": downloads,
         "reason": _restart_reason[-1] if _restart_reason else reason,
     }
 
 
-def restart_pending() -> bool:
-    """A restart has been asked for: it is waiting or it is going."""
-    return _restart_requested.is_set()
+def _drain_then_restart() -> None:
+    """Wait for the downloads that are working, then leave.
 
-
-def restart_committed() -> bool:
-    """The restart has decided to go: the files are being swapped right now."""
-    return _restart_committed.is_set()
-
-
-def _restart_watcher() -> None:
-    """Wait for downloads and playback to stop, then exit with the restart code."""
+    Started only by a press, and it watches downloads only. Nothing about an
+    update starts this, and nothing about playback holds it up.
+    """
     logger = logging.getLogger("uvicorn.error")
     waiting_since = time.time()
     last_note = 0.0
-    while True:
-        blockers = restart_blockers()
-        if not blockers:
-            break
+    while active_download_count():
         now = time.time()
         if now - last_note >= 60:
             last_note = now
             logger.info(
-                "Restart waiting: %s (%ss)", ", ".join(blockers), int(now - waiting_since)
+                "Restart waiting: %s download(s) still running (%ss)",
+                active_download_count(),
+                int(now - waiting_since),
             )
         time.sleep(1)
-    if not is_supervised():
-        # Belt and braces: without a launcher, exiting is the one thing that
-        # must not happen, however the request arrived.
-        logger.info("Restart not applied: no supervisor is running this engine")
-        return
-    # Committed: nothing is playing and nothing is downloading, so the files are
-    # about to be swapped. From here on no new work may start, until the process
-    # is gone. Everything before this moment kept serving.
-    _restart_committed.set()
-    # The install belongs here, not in the background: this process is about to
-    # be replaced by one that starts on the new files, so the running engine
-    # never mixes an old core with new extractor files on disk.
+    _restart_going.set()
+    _exit_for_restart()
+
+
+def _exit_for_restart() -> None:
+    """Leave the way the launcher expects, once the answer has gone out."""
+    time.sleep(0.2)
     try:
-        outcome = engine_updates.apply_pending_install()
-        logger.info("Restart install: %s", outcome.get("status"))
-    except Exception as exc:  # noqa: BLE001 - a restart must not be lost to this
-        logger.warning("Restart install failed: %r", exc)
-        outcome = {"status": "install_failed", "reason": repr(exc)}
-    logger.info("Restarting the engine now: nothing is downloading or playing")
-    engine_restart.note_restart(STATE_DIR, (_restart_reason[-1] if _restart_reason else "requested"))
-    # Give the log a moment to reach disk, then leave the way the launcher
-    # expects. os._exit skips atexit: no half-closed sockets, no stray threads.
+        engine_restart.note_restart(
+            STATE_DIR, (_restart_reason[-1] if _restart_reason else "requested")
+        )
+    except Exception:  # noqa: BLE001 - a restart is not worth losing over this
+        pass
     try:
         logging.shutdown()
-    except Exception:  # noqa: BLE001 - never block a restart on logging
+    except Exception:  # noqa: BLE001
         pass
     os._exit(engine_restart.RESTART_EXIT_CODE)
+
+
+def restart_pending() -> bool:
+    """A restart has been asked for: it is waiting or it is on its way out."""
+    return _restart_requested.is_set()
+
+
+def restart_going() -> bool:
+    """The engine is leaving right now: files are about to be swapped."""
+    return _restart_going.is_set()
 
 
 @app.post("/engine/restart")
@@ -2565,6 +2597,7 @@ def get_link_formats(
     listing cannot quietly use cookies he said no to.
     """
     require_auth(x_savezone_auth)
+    refuse_during_install()
     refuse_if_restarting()
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
@@ -2663,6 +2696,7 @@ def start_link_download(
     neither the saved session nor cookies the run itself receives touch it.
     """
     require_auth(x_savezone_auth)
+    refuse_during_install()
     refuse_if_restarting()
     url = sanitize_link_url(url)
     ensure_link_allowed(url)
@@ -2698,6 +2732,7 @@ async def start_download(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     duplicate = find_duplicate_download(video_id, None, format_id)
     if duplicate:
         return {"status": "already_queued", "download_id": duplicate,
@@ -2964,6 +2999,7 @@ async def playlist_start(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     refuse_if_restarting()
     playlist_id = sanitize_playlist_id(body.playlist_id)
     if body.kind not in ("audio", "video"):
@@ -3053,6 +3089,7 @@ def start_link_playlist(
     Fetch click travels with the batch, so a refused site stays cookie-free.
     """
     require_auth(x_savezone_auth)
+    refuse_during_install()
     if body.kind not in ("audio", "video"):
         raise HTTPException(status_code=400, detail="kind must be audio or video")
     url = sanitize_link_url(body.url)
@@ -3914,9 +3951,6 @@ def _relay_upstream(upstream, chunk_size: int = 65536):
     CDN as soon as nothing is listening; the stream is request-scoped and is
     never left running behind a new player.
     """
-    global _active_audio_streams
-    with _playback_lock:
-        _active_audio_streams += 1
     try:
         while True:
             chunk = upstream.read(chunk_size)
@@ -3924,8 +3958,6 @@ def _relay_upstream(upstream, chunk_size: int = 65536):
                 break
             yield chunk
     finally:
-        with _playback_lock:
-            _active_audio_streams = max(0, _active_audio_streams - 1)
         upstream.close()
 
 
@@ -3953,6 +3985,7 @@ def get_stream(
     x_savezone_auth: str | None = Header(default=None),
 ):
     require_auth(x_savezone_auth)
+    refuse_during_install()
     try:
         video_id = sanitize_video_id(video_id)
     except HTTPException:
@@ -4053,6 +4086,7 @@ def proxy_audio(
     forwarded so seeking keeps working when the CDN honors it.
     """
     require_media_auth(request, x_savezone_auth)
+    refuse_during_install()
     video_id = sanitize_video_id(video_id)
 
     resolved = resolve_stream_url(video_id, format_id)

@@ -26,9 +26,10 @@ def _reset_restart_state():
 
     def clear():
         server._restart_requested.clear()
-        server._restart_committed.clear()
+        server._restart_going.clear()
         server._restart_reason.clear()
         server._restart_watcher_started = False
+        server._set_install_in_progress(False)
 
     clear()
     yield

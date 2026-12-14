@@ -20,7 +20,9 @@ keeps working exactly as it did before, just without the extra clients.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import platform
 import shutil
@@ -49,7 +51,31 @@ DENO_ASSETS = {
     ("Darwin", "x86_64"): "deno-x86_64-apple-darwin.zip",
     ("Darwin", "arm64"): "deno-aarch64-apple-darwin.zip",
 }
-DENO_DOWNLOAD_URL = "https://github.com/denoland/deno/releases/latest/download/{asset}"
+# Pinned on purpose. The engine fetches one known Deno build, not whatever
+# "latest" happens to be, and refuses an archive whose checksum does not match
+# the one published for that release. A moving target in the middle of a
+# download path is how a compromised or half-published asset gets in.
+DENO_VERSION = "2.9.9"
+DENO_SHA256 = {
+    "deno-x86_64-pc-windows-msvc.zip":
+        "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+    "deno-x86_64-unknown-linux-gnu.zip":
+        "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909",
+    "deno-aarch64-unknown-linux-gnu.zip":
+        "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1",
+    "deno-x86_64-apple-darwin.zip":
+        "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb",
+    "deno-aarch64-apple-darwin.zip":
+        "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f",
+}
+DENO_SIZE_MB = {
+    "deno-x86_64-pc-windows-msvc.zip": 45,
+    "deno-x86_64-unknown-linux-gnu.zip": 43,
+    "deno-aarch64-unknown-linux-gnu.zip": 44,
+    "deno-x86_64-apple-darwin.zip": 44,
+    "deno-aarch64-apple-darwin.zip": 40,
+}
+DENO_DOWNLOAD_URL = "https://github.com/denoland/deno/releases/download/v{version}/{asset}"
 
 DOWNLOAD_TIMEOUT_S = 180
 PROBE_TIMEOUT_S = 15
@@ -194,25 +220,75 @@ def download_state() -> dict:
     return dict(_download_state)
 
 
+def download_enabled() -> bool:
+    """Is the engine allowed to fetch a JavaScript runtime at all?
+
+    Saying no is a documented switch, not a hidden one:
+    SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1 in the environment (or the same key set
+    to a true value in the engine's settings.json). With it set the engine
+    downloads nothing, runs on whatever runtime it can find, and says plainly
+    that YouTube's challenge scripts may fail without one.
+    """
+    if os.environ.get("SAVEZONE_NO_JS_RUNTIME_DOWNLOAD", "").strip() not in ("", "0", "false", "False"):
+        return False
+    try:
+        from platform_paths import settings_dir  # type: ignore
+
+        settings = Path(settings_dir()) / "settings.json"
+        data = json.loads(settings.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - no settings file means the default
+        return True
+    return bool(data.get("js_runtime_download", True))
+
+
 def ensure_runtime(log=None, allow_download: bool = True) -> dict | None:
-    """Return a usable runtime, downloading Deno once when there is none."""
+    """Return a usable runtime, downloading the pinned Deno once when there is none."""
     found = find_runtime()
     if found:
         return found
     if not allow_download:
         return None
+    if not download_enabled():
+        _set_state(
+            "disabled",
+            "downloading a JavaScript runtime is turned off "
+            "(SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1 or js_runtime_download in settings.json)",
+        )
+        if log:
+            log(
+                "no JavaScript runtime was downloaded, because that is turned off; "
+                "YouTube's challenge scripts may fail without one"
+            )
+        return None
     asset = DENO_ASSETS.get((platform.system(), platform.machine()))
     if not asset:
         _set_state("unavailable", f"no Deno build for {platform.system()} {platform.machine()}")
         return None
+    url = DENO_DOWNLOAD_URL.format(version=DENO_VERSION, asset=asset)
+    expected = DENO_SHA256.get(asset, "")
+    size_mb = DENO_SIZE_MB.get(asset)
     with _lock:
         if _download_state.get("state") == "downloading":
             return None
-        _download_state.update({"state": "downloading", "detail": asset, "at": time.time()})
+        _download_state.update(
+            {"state": "downloading", "detail": f"Deno {DENO_VERSION} from github.com/denoland/deno", "at": time.time()}
+        )
     if log:
-        log(f"fetching a JavaScript runtime for YouTube: {asset}")
+        log(
+            f"downloading Deno {DENO_VERSION} for YouTube's challenge scripts, "
+            f"{size_mb or '?'} MB from {url} (sha256 pinned; set "
+            f"SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1 to refuse)"
+        )
     try:
-        data = _fetch(DENO_DOWNLOAD_URL.format(asset=asset))
+        data = _fetch(url)
+        got = hashlib.sha256(data).hexdigest()
+        if expected and got != expected:
+            raise RuntimeError(
+                "the Deno archive does not match its pinned checksum "
+                f"({got[:16]}... instead of {expected[:16]}...), so nothing was installed"
+            )
+        if log:
+            log(f"Deno {DENO_VERSION} downloaded: {len(data)} bytes, checksum matches")
         target = runtime_dir()
         target.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
