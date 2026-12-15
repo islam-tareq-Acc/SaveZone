@@ -21,6 +21,9 @@ SERVICE_PATH="$SYSTEMD_DIR/youtube-audio-engine.service"
 BOOTSTRAP_UV=false
 NO_SYNC=false
 
+HOST_NAME="com.savezone.launcher"
+EXTENSION_ID="mbjggcpmibennbgaghcfianjiohopfkd"
+
 die() {
     echo "❌ $*" >&2
     exit 1
@@ -41,6 +44,8 @@ show_help() {
     echo "  (none)      Start the engine in the foreground (manual)"
     echo "  --install   Register as a background service (systemd on Linux when available)"
     echo "  --uninstall Remove the background service"
+    echo "  --install-host   Register the native host so the popup's Start engine button works"
+    echo "  --uninstall-host Remove the native host registration"
     echo "  --doctor    Validate prerequisites and show status"
     echo "  --bootstrap-uv  Install uv automatically (requires curl + network)"
     echo "  --no-sync   Do not run 'uv sync' automatically (requires existing .venv)"
@@ -419,6 +424,54 @@ uninstall_service() {
     echo "✅ Service removed and stopped."
 }
 
+host_manifest_dirs() {
+    if [[ "$OS_TYPE" == "Darwin" ]]; then
+        echo "$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+        echo "$HOME/Library/Application Support/Chromium/NativeMessagingHosts"
+        echo "$HOME/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts"
+        echo "$HOME/Library/Application Support/Microsoft Edge/NativeMessagingHosts"
+    else
+        echo "$HOME/.config/google-chrome/NativeMessagingHosts"
+        echo "$HOME/.config/chromium/NativeMessagingHosts"
+        echo "$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
+        echo "$HOME/.config/microsoft-edge/NativeMessagingHosts"
+    fi
+}
+
+install_native_host() {
+    chmod +x "$PROJECT_DIR/native_host.sh" 2>/dev/null || true
+    local installed=0
+    while IFS= read -r dir; do
+        local parent
+        parent="$(dirname "$dir")"
+        [[ -d "$parent" ]] || continue
+        mkdir -p "$dir"
+        cat > "$dir/$HOST_NAME.json" <<EOF
+{
+  "name": "$HOST_NAME",
+  "description": "Starts the SaveZone local engine in the background",
+  "path": "$PROJECT_DIR/native_host.sh",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
+}
+EOF
+        installed=$((installed + 1))
+        echo "✅ Native host registered for $(basename "$parent")"
+    done < <(host_manifest_dirs)
+    if [[ "$installed" -eq 0 ]]; then
+        echo "ℹ️  No Chromium browser profile found. Load the extension in your browser once, then run this again."
+    else
+        echo "✅ The popup's Start engine button now works without a terminal."
+    fi
+}
+
+uninstall_native_host() {
+    while IFS= read -r dir; do
+        rm -f "$dir/$HOST_NAME.json" 2>/dev/null || true
+    done < <(host_manifest_dirs)
+    echo "✅ Native host registration removed."
+}
+
 ACTION="start"
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -427,6 +480,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         --uninstall)
             ACTION="uninstall"
+            ;;
+        --install-host)
+            ACTION="install-host"
+            ;;
+        --uninstall-host)
+            ACTION="uninstall-host"
             ;;
         --doctor)
             ACTION="doctor"
@@ -455,6 +514,14 @@ case "$ACTION" in
         ;;
     uninstall)
         uninstall_service
+        exit 0
+        ;;
+    install-host)
+        install_native_host
+        exit 0
+        ;;
+    uninstall-host)
+        uninstall_native_host
         exit 0
         ;;
     doctor)

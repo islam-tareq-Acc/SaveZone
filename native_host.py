@@ -53,21 +53,24 @@ def running() -> bool:
 def start_engine() -> dict:
     if running():
         return {"ok": True, "running": True, "already": True}
-    state_dir = sup.default_state_dir()
-    cmd = [engine_python(state_dir), "-B", str(HERE / "windows_supervisor.py"),
-           "run", "--state-dir", str(state_dir), "--service", "--port", str(PORT)]
     kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                     "stderr": subprocess.DEVNULL, "cwd": str(HERE), "close_fds": True}
     if os.name == "nt":
+        state_dir = sup.default_state_dir()
+        cmd = [engine_python(state_dir), "-B", str(HERE / "windows_supervisor.py"),
+               "run", "--state-dir", str(state_dir), "--service", "--port", str(PORT)]
         kwargs["creationflags"] = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
                                    | subprocess.CREATE_NO_WINDOW)
     else:
+        # Linux and macOS use the shell wrapper: it runs the pre-flight, starts
+        # uvicorn, forks its supervisor, and returns once the engine answers.
+        cmd = ["/bin/bash", str(HERE / "run_engine.sh")]
         kwargs["start_new_session"] = True
     try:
         subprocess.Popen(cmd, **kwargs)
     except OSError as exc:
         return {"ok": False, "reason": f"could not start: {exc}"}
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if running():
             return {"ok": True, "running": True, "started": True}

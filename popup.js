@@ -65,11 +65,27 @@ function autoStartEngine() {
 // the request path.
 const ENGINE_OFFLINE_CODE = 'ENGINE_OFFLINE';
 const ENGINE_SLOW_CODE = 'ENGINE_SLOW';
+const IS_WINDOWS_PLATFORM = /win/i.test(String(
+  (typeof navigator !== 'undefined' && navigator.platform) || ''
+));
+
+// The launcher names differ by platform: START_SaveZone.cmd on Windows,
+// ./run_engine.sh on Linux and macOS.
+function engineOfflineActionText() {
+  if (typeof szT === 'function') {
+    return szT(IS_WINDOWS_PLATFORM ? 'engine_offline_action' : 'engine_offline_action_unix');
+  }
+  return IS_WINDOWS_PLATFORM
+    ? "SaveZone's engine is not running. Start it with START_SaveZone.cmd."
+    : "SaveZone's engine is not running. Start it with ./run_engine.sh.";
+}
+
+function engineStartFailedText() {
+  return szT(IS_WINDOWS_PLATFORM ? 'engine_start_failed' : 'engine_start_failed_unix');
+}
 
 function engineOfflineError(path) {
-  const text = (typeof szT === 'function')
-    ? szT('engine_offline_action')
-    : "SaveZone's engine is not running. Start it with START_SaveZone.cmd.";
+  const text = engineOfflineActionText();
   const error = new Error(text);
   error.name = 'EngineOfflineError';
   error.code = ENGINE_OFFLINE_CODE;
@@ -109,14 +125,14 @@ async function engineAnswers() {
 function friendlyError(error) {
   if (!error) return '';
   if (error.code === ENGINE_OFFLINE_CODE) {
-    return (typeof szT === 'function') ? szT('engine_offline_action') : String(error.message || '');
+    return engineOfflineActionText();
   }
   if (error.code === ENGINE_SLOW_CODE) {
     return (typeof szT === 'function') ? szT('engine_slow') : String(error.message || '');
   }
   const raw = String(error.message || '');
   if (/^failed to fetch$|networkerror|load failed/i.test(raw)) {
-    return (typeof szT === 'function') ? szT('engine_offline_action') : raw;
+    return (typeof szT === 'function') ? engineOfflineActionText() : raw;
   }
   return raw
     .replace(/https?:\/\/\S+/g, '')
@@ -1509,7 +1525,7 @@ document.addEventListener('DOMContentLoaded', () => {
           : `Subtitle languages: ${data.langs}`);
       } catch (e) {
         if (revert) revert();
-        showToast(friendlyError(e) || szT('engine_offline_action'), 'error', 4500);
+        showToast(friendlyError(e) || engineOfflineActionText(), 'error', 4500);
       }
     };
     input.addEventListener('change', () => save({ enabled: input.checked }, () => { input.checked = !input.checked; }));
@@ -1634,7 +1650,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const engineOfflineText = document.getElementById('engineOfflineText');
 
   function showEngineStartFailure() {
-    if (engineOfflineText) engineOfflineText.textContent = szT('engine_start_failed');
+    if (engineOfflineText) engineOfflineText.textContent = engineStartFailedText();
     const guide = document.getElementById('setupGuide');
     if (guide) guide.style.display = 'block';
   }

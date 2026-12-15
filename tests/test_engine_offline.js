@@ -25,7 +25,13 @@ function ok(cond, name) {
   ok(/START_SaveZone\.cmd/.test(STR[key]), `${key} names START_SaveZone.cmd in English`);
   ok(/START_SaveZone\.cmd/.test(AR[key]), `${key} names START_SaveZone.cmd in Arabic`);
 });
+['engine_offline_action_unix', 'engine_start_failed_unix'].forEach((key) => {
+  ok(/run_engine\.sh/.test(STR[key]), `${key} names run_engine.sh in English`);
+  ok(/run_engine\.sh/.test(AR[key]), `${key} names run_engine.sh in Arabic`);
+});
 ok(STR.engine_offline_action !== AR.engine_offline_action, 'the offline sentence is translated');
+ok(STR.engine_offline_action_unix !== AR.engine_offline_action_unix,
+   'the POSIX offline sentence is translated');
 ok(STR.engine_start_btn !== AR.engine_start_btn, 'the start button is translated');
 ok(STR.engine_slow !== AR.engine_slow, 'the slow-engine sentence is translated');
 
@@ -63,8 +69,17 @@ ok(popupSrc.includes('showEngineStartFailure'), 'a failed start explains what to
 const advancedSrc = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8');
 const contentSrc = fs.readFileSync(path.join(root, 'content.js'), 'utf8');
 ok(/engine_offline_action/.test(advancedSrc), 'the advanced page names the offline state');
+ok(/engine_offline_action_unix/.test(advancedSrc), 'the advanced page picks the POSIX text too');
 ok(/failed to fetch|networkerror/i.test(advancedSrc), 'the advanced page detects a dead engine');
 ok(/START_SaveZone\.cmd/.test(contentSrc), 'the in-page overlay names the script to run');
+ok(/run_engine\.sh/.test(contentSrc), 'the in-page overlay also names run_engine.sh');
 ok(!/Make sure the local engine is running/.test(contentSrc), 'the vague "make sure it is running" hint is gone');
+
+// 7. The pick is by platform, not guessed.
+ok(/navigator\.platform/.test(popupSrc), 'the popup reads the platform');
+ok(/engine_offline_action_unix/.test(popupSrc) && /engine_start_failed_unix/.test(popupSrc),
+   'the popup has a POSIX branch for both messages');
+ok(/navigator\.platform/.test(contentSrc), 'the in-page overlay reads the platform');
+ok(/navigator\.platform/.test(advancedSrc), 'the advanced page reads the platform');
 
 console.log(`engine offline: ${pass} checks passed`);

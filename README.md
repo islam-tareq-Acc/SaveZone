@@ -43,7 +43,8 @@
 
 ## المتطلبات
 
-- متصفح Chromium حديث (واجهة `offscreen` بتحتاج Chrome 109 أو أحدث). متجرب على Chrome على لينكس، وعلى ويندوز 11 بتجربة جزئية. Edge وBrave وArc لسه متجربوش رسميًا.
+- متصفح Chromium إصدار **116** أو أحدث (ده الحد اللي في `manifest.json`؛ واجهة `offscreen` موجودة من 109). متجرب على Chrome وBrave على لينكس، وعلى ويندوز 11 بتجربة جزئية. Edge وArc لسه متجربوش رسميًا.
+- **المنصات:** لينكس وويندوز متجربين. ماك بيستخدم نفس سكريبتات الشل وخدمة launchd، بس لسه ما اتشغّلش على جهاز ماك — اعتبره تجريبي.
 - بايثون **3.10** أو أحدث، ويفضّل 3.12 بنظام 64-bit على ويندوز
 - `uv` (مدير باكدجات) — اختياري بس موصى بيه بشدة على ماك/لينكس. على ويندوز مش مطلوب: `SETUP_Windows.cmd` بينزّل الاعتماديات من `requirements-windows.txt` بالـ pip
 - نت أول مرة عشان تتثبت الاعتماديات (عن طريق `uv sync` على ماك/لينكس، أو `SETUP_Windows.cmd` على ويندوز)
@@ -74,6 +75,10 @@
 - ماك/لينكس: `./start_audio_engine.sh --install`
 - إلغاء التثبيت: `./start_audio_engine.sh --uninstall`
 - فحص شامل للمتطلبات: `./start_audio_engine.sh --doctor`
+
+خلي البوب أب يشغّل المحرك (زرار **شغّل المحرك**):
+- ويندوز: متسجّل خلاص من `FIRST_RUN_Brave.cmd` / `START_SaveZone.cmd`.
+- ماك/لينكس: سجّل الـ native host مرة واحدة بـ `./start_audio_engine.sh --install-host` (وشيله بـ `--uninstall-host`). من غير كده شغّل المحرك بـ `./run_engine.sh`.
 
 ويندوز:
 - ويندوز: `START_SaveZone.cmd` للتشغيل اليومي، و`ENABLE_StartAtLogin.cmd` للفتح مع الويندوز، و`STOP_SaveZone.cmd` للإيقاف
@@ -129,7 +134,7 @@
 
 ## حل المشاكل
 
-- **"Engine offline" في الإضافة**: المحرك غالبًا بيقوم لوحده عن طريق الـ native host. لو لسه واقف: ماك/لينكس `./start_audio_engine.sh` (أو ثبّته كخدمة بـ `--install`)، ويندوز `START_SaveZone.cmd` بعد ما تشغّل `SETUP_Windows.cmd` مرة.
+- **"Engine offline" في الإضافة**: زرار التشغيل محتاج الـ native host، وويندوز بيسجّله وقت الإعداد. على ماك/لينكس شغّل `./start_audio_engine.sh --install-host` مرة واحدة، أو شغّل المحرك بإيدك بـ `./run_engine.sh` (أو ثبّته كخدمة بـ `--install`). على ويندوز: `START_SaveZone.cmd` بعد ما تشغّل `SETUP_Windows.cmd` مرة.
 - **البورت `18743` مشغول**: وقّف المحرك الشغال (`./start_audio_engine.sh --uninstall` أو `STOP_SaveZone.cmd`) أو حرر البورت.
 - **`uv` مش موجود**:
   - ثبّته بنفسك، أو
@@ -202,7 +207,7 @@
 
 ## بلاغ عن مشكلة
 
-افتح Issue على [GitHub](https://github.com/islam-tareq-Acc/SaveZone/issues) واكتب فيه:
+افتح Issue على [GitHub](https://github.com/AbdelrhmanUZaki/SaveZone/issues) واكتب فيه:
 
 - نسخة الإضافة (من فوتر البوب أب) ونسخة المحرك،
 - المتصفح والنظام،

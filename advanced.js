@@ -16,6 +16,9 @@ let sortColumn = 'quality';
 let sortDirection = 'desc';
 const API_BASE = 'http://127.0.0.1:18743';
 const API_AUTH_TOKEN = 'savezone-local-2026';
+const IS_WINDOWS_PLATFORM = /win/i.test(String(
+  (typeof navigator !== 'undefined' && navigator.platform) || ''
+));
 
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -88,7 +91,7 @@ async function loadFormats() {
     const raw = String((err && err.message) || '');
     const offline = /failed to fetch|networkerror|unreachable|did not answer|load failed/i.test(raw);
     document.getElementById('errorState').textContent = offline
-      ? szT('engine_offline_action')
+      ? szT(IS_WINDOWS_PLATFORM ? 'engine_offline_action' : 'engine_offline_action_unix')
       : (raw.replace(/https?:\/\/\S+/g, '').trim() || szT('err_loading_formats'));
   }
 }

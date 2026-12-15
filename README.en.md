@@ -42,7 +42,8 @@ The local engine runs on `http://127.0.0.1:18743`.
 
 ## Requirements
 
-- A current Chromium browser (the `offscreen` API needs Chrome 109+). Tested on Chrome on Linux, partially on Windows 11. Edge, Brave and Arc are not yet verified.
+- A Chromium browser at version **116 or newer** (the manifest's minimum; the `offscreen` API arrived in 109). Tested on Chrome and Brave on Linux, and partially on Windows 11. Edge and Arc are not yet verified.
+- **Platforms:** Linux and Windows are tested. macOS uses the same shell scripts and a launchd service, but it has not been run on a Mac yet — treat it as experimental.
 - Python **3.10+** (64-bit Python 3.12 recommended on Windows)
 - Optional but recommended on Mac/Linux: `uv` (package manager). Not needed on Windows: `SETUP_Windows.cmd` installs from `requirements-windows.txt` with pip
 - Network access on first setup (dependencies via `uv sync` on Mac/Linux, or `SETUP_Windows.cmd` on Windows)
@@ -72,6 +73,10 @@ Install as a persistent service:
 - Mac/Linux: `./start_audio_engine.sh --install`
 - Uninstall: `./start_audio_engine.sh --uninstall`
 - Preflight checks: `./start_audio_engine.sh --doctor`
+
+Let the popup start the engine (the **Start the engine** button):
+- Windows: already registered by `FIRST_RUN_Brave.cmd` / `START_SaveZone.cmd`.
+- Mac/Linux: register the native host once with `./start_audio_engine.sh --install-host` (remove it with `--uninstall-host`). Without it, start the engine with `./run_engine.sh`.
 
 Windows:
 - Windows: `START_SaveZone.cmd` for daily use, `ENABLE_StartAtLogin.cmd` to start with Windows, `STOP_SaveZone.cmd` to stop it
@@ -128,7 +133,7 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 
 ## Troubleshooting
 
-- “Engine offline” in the extension: the engine usually starts itself through the native host. If it is still down: Mac/Linux `./start_audio_engine.sh` (or `--install` to register the service), Windows `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
+- “Engine offline” in the extension: the Start button needs the native host, which Windows registers during setup. On Mac/Linux run `./start_audio_engine.sh --install-host` once, or start the engine by hand with `./run_engine.sh` (or `./start_audio_engine.sh --install` to register the service). On Windows: `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
 - Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `STOP_SaveZone.cmd`) or free the port.
 - `uv` not found:
   - Install `uv` yourself, or
@@ -202,7 +207,7 @@ Files you downloaded stay where they are until you delete them.
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/islam-tareq-Acc/SaveZone/issues) with:
+Open an [issue](https://github.com/AbdelrhmanUZaki/SaveZone/issues) with:
 
 - the extension version (shown in the popup footer) and the engine version,
 - your browser and OS,

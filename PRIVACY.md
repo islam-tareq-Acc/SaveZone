@@ -97,4 +97,4 @@ If a future version changes what is stored or transmitted, this file will be upd
 
 ## Contact
 
-Questions or reports: open an issue at https://github.com/islam-tareq-Acc/SaveZone/issues. For anything security related, report it privately rather than in a public issue.
+Questions or reports: open an issue at https://github.com/AbdelrhmanUZaki/SaveZone/issues. For anything security related, report it privately rather than in a public issue.
