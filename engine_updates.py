@@ -429,14 +429,10 @@ def challenge_scripts_enabled() -> bool:
     return bool(data.get("challenge_scripts_download", True))
 
 
-# How long a second installer waits for the first one before giving up. The
-# pre-flight can run for minutes on a slow network; waiting is right, but not
-# for ever.
-# How long a second installer waits before giving up. The pre-flight can run for
-# minutes on a slow network, but a launcher must not sit there for a quarter of
-# an hour because a lock file was left behind by a killed run.
-INSTALL_LOCK_TIMEOUT = 120.0
-# A lock older than this, or one whose process is gone, is from a run that died.
+# A second installer waits for a live one. The pre-flight can run for minutes on
+# a slow network, and starting the engine halfway through file swaps is worse
+# than waiting. A lock older than this, or one whose process is gone, is from a
+# run that died and is removed instead of waited on: that is the only bound.
 INSTALL_LOCK_STALE_SECONDS = 1800.0
 # A release that failed its install is not retried on every single launch.
 INSTALL_RETRY_DELAY_SECONDS = 6 * 3600.0
@@ -507,15 +503,15 @@ def lock_is_stale(path) -> bool:
 
 
 @contextmanager
-def install_lock(timeout: float | None = None):
+def install_lock():
     """One installer at a time, across processes and across threads.
 
     The pre-flight runs from the launcher while an engine may still be up from
     an older start, and the challenge scripts can be installed at the same
     time. Two pip runs into the same venv is how a half-written package
-    happens, so whoever gets the lock installs and the other one waits - but
-    only for INSTALL_LOCK_TIMEOUT, and a lock left by a killed run is removed
-    instead of waited on.
+    happens, so whoever gets the lock installs and the other one waits. The
+    wait lasts as long as the holder lives; a lock left by a killed run is
+    removed by the stale rule instead of waited on.
     """
     if _depth():
         # Same thread, already holding it: install() asks for the challenge
@@ -539,7 +535,6 @@ def install_lock(timeout: float | None = None):
             _set_depth(0)
         return
 
-    deadline = time.time() + (INSTALL_LOCK_TIMEOUT if timeout is None else timeout)
     while True:
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -551,13 +546,9 @@ def install_lock(timeout: float | None = None):
                 except OSError:
                     pass
                 continue
-            if time.time() >= deadline:
-                log_event(
-                    "install",
-                    "another install is still running; not starting a second one",
-                )
-                yield False
-                return
+            # A live installer is swapping files right now. Waiting is the
+            # point: an engine started mid-swap would import a half-written
+            # package. The stale rule above is the only bound.
             time.sleep(0.5)
             continue
         try:
@@ -571,10 +562,18 @@ def install_lock(timeout: float | None = None):
         yield True
     finally:
         _set_depth(0)
+        # Only the owner removes the lock. Another process may have taken it
+        # over after a stale removal, and deleting its lock would let a third
+        # installer in mid-swap.
         try:
-            path.unlink()
-        except OSError:
-            pass
+            owner = int(path.read_text(encoding="utf-8").partition("\n")[0].strip() or 0)
+        except (OSError, ValueError):
+            owner = 0
+        if owner == os.getpid():
+            try:
+                path.unlink()
+            except OSError:
+                pass
 
 
 def install_retry_ready() -> tuple[bool, float]:
@@ -727,7 +726,25 @@ def check_and_update(force: bool = False) -> dict:
         # does not ask for another restart by itself: an engine that restarts
         # itself every hour to retry a bad release would keep cutting playback
         # for nothing. The button stays, so the retry is the user's call.
-        retry_after_failure = state.get("last_result") == "install_failed"
+        # Its failure state stays too: the hourly check must not reset it to
+        # "available", or install_retry_ready() would forget the six-hour wait
+        # and the popup would lose the reason.
+        error = state.get("last_error")
+        failed_version = (
+            (error.get("version") if isinstance(error, dict) else None)
+            or state.get("pending_install")
+        )
+        same_failed = (state.get("last_result") == "install_failed"
+                       and (failed_version is None or failed_version == latest))
+        if same_failed:
+            # Keep the failure and its reason, but keep the button too: the
+            # user may retry, and the six-hour gate decides when that runs.
+            state["pending_install"] = latest
+            write_state(state)
+            return {
+                "status": "available", "current": current, "to": latest,
+                "ask_restart": False,
+            }
         state.update({
             "pending_install": latest,
             "pending_restart": True,
@@ -738,7 +755,7 @@ def check_and_update(force: bool = False) -> dict:
         log_event("update", f"yt-dlp {latest} is available; it installs when the engine restarts")
         return {
             "status": "available", "current": current, "to": latest,
-            "ask_restart": not retry_after_failure,
+            "ask_restart": not same_failed,
         }
 
 

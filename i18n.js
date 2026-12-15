@@ -145,6 +145,14 @@
     stats: 'Stats',
     show_player: 'Show Player',
     download_av: 'Download Audio/Video',
+    // extension update notice (#5)
+    update_available: 'SaveZone {version} is available',
+    update_step_git: 'Git install: run "git pull", then reload SaveZone on chrome://extensions.',
+    update_step_zip: 'ZIP install: download the latest release, replace the folder, then reload SaveZone on chrome://extensions.',
+    update_step_store: 'Chrome Web Store install: the update installs by itself.',
+    // per-site auto-detect (#21)
+    autodetect_site: 'Detect downloads on this site',
+    autodetect_denied: 'SaveZone did not get permission to read this site, so auto-detect stays off.',
     // footer / dialog / setup
     enhanced_by: 'Enhanced by',
     based_on: 'Based on SaveZone by',
@@ -402,6 +410,14 @@
     stats: 'الإحصائيات',
     show_player: 'إظهار المشغل',
     download_av: 'تحميل صوت/فيديو',
+    // إشعار تحديث الإضافة (#5)
+    update_available: 'في إصدار جديد من SaveZone: {version}',
+    update_step_git: 'لو مثبتها بـ git: شغّل "git pull" وبعدين اعمل Reload لـ SaveZone من chrome://extensions.',
+    update_step_zip: 'لو مثبتها من ZIP: نزّل آخر إصدار، استبدل الفولدر، وبعدين اعمل Reload لـ SaveZone من chrome://extensions.',
+    update_step_store: 'لو جاية من Chrome Web Store، التحديث بيتثبت لوحده.',
+    // كشف التحميلات لكل موقع (#21)
+    autodetect_site: 'اكتشاف التحميلات في الموقع ده',
+    autodetect_denied: 'SaveZone ما خدش إذن قراءة الموقع ده، فالكشف التلقائي هيفضل مقفول.',
     enhanced_by: 'تطوير',
     based_on: 'مبني على SaveZone بواسطة',
     // 1.9.6

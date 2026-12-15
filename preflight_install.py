@@ -18,7 +18,9 @@ state says install_failed with the reason.
 """
 from __future__ import annotations
 
+import os
 import sys
+import time
 
 import engine_updates
 
@@ -31,6 +33,21 @@ def main() -> int:
         print("SaveZone: refusing to install with yt-dlp already loaded", flush=True)
         return 0
     return install_pending()
+
+
+def remove_own_marker(marker) -> None:
+    """Remove the install marker only when this process wrote it."""
+    try:
+        lines = marker.read_text(encoding="utf-8").splitlines()
+        owner = int(lines[2].strip()) if len(lines) > 2 else 0
+    except (OSError, ValueError):
+        return
+    if owner != os.getpid():
+        return
+    try:
+        marker.unlink()
+    except OSError:
+        pass
 
 
 def install_pending() -> int:
@@ -46,21 +63,25 @@ def install_pending() -> int:
             flush=True,
         )
         return 0
-    print(f"SaveZone: installing downloader {target} before the engine starts", flush=True)
-    marker = engine_updates.settings_dir() / "installing"
-    try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(f"{target}\n{__import__('time').time()}", encoding="utf-8")
-    except OSError:
-        marker = None
-    try:
-        outcome = engine_updates.apply_pending_install()
-    finally:
-        if marker is not None:
-            try:
-                marker.unlink()
-            except OSError:
-                pass
+    # The lock comes first. A second launcher waits here for the first install
+    # to finish; it never writes the marker, starts the engine and serves
+    # yt-dlp routes while files are being swapped. apply_pending_install()
+    # re-enters this same-thread lock, so the install stays under it.
+    with engine_updates.install_lock():
+        print(f"SaveZone: installing downloader {target} before the engine starts", flush=True)
+        marker = engine_updates.settings_dir() / "installing"
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(
+                f"{target}\n{time.time()}\n{os.getpid()}", encoding="utf-8"
+            )
+        except OSError:
+            marker = None
+        try:
+            outcome = engine_updates.apply_pending_install()
+        finally:
+            if marker is not None:
+                remove_own_marker(marker)
     status = outcome.get("status")
     if status == "updated":
         print(f"SaveZone: downloader {target} installed", flush=True)

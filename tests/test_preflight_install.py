@@ -5,11 +5,15 @@ still leaves an old core in memory against new files, and four routes were
 outside the install window. Both are structural now, and these tests fail if
 either slips back.
 """
+import contextlib
 import inspect
 import json
+import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +25,13 @@ import server
 
 ROOT = Path(server.__file__).resolve().parent
 HTTP_AUTH = {"X-SaveZone-Auth": server.API_AUTH_TOKEN}
+
+
+@pytest.fixture(autouse=True)
+def _settings_in_tmp(tmp_path, monkeypatch):
+    """The pre-flight now takes the lock and writes a marker: never the real one."""
+    monkeypatch.setattr(engine_updates, "settings_dir", lambda: tmp_path)
+    return tmp_path
 
 # The helpers that reach yt-dlp. A route that calls one of these, or names
 # yt_dlp directly, is a yt-dlp route.
@@ -103,24 +114,75 @@ def test_nothing_recorded_means_nothing_happens(monkeypatch):
 
 def test_two_installs_do_not_fight(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_updates, "settings_dir", lambda: tmp_path)
-    ran = []
+    seen = {"ran": [], "held": {}, "released": 0.0}
+
+    def fake_install(v, **k):
+        seen["ran"].append(v)
+        seen["installed_at"] = time.time()
+        return True, ""
+
     monkeypatch.setattr(engine_updates, "read_state", lambda: {"pending_install": "2026.12.12"})
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
     monkeypatch.setattr(engine_updates, "save_backup", lambda v: tmp_path / "backup")
-    monkeypatch.setattr(engine_updates, "install", lambda v, **k: ran.append(v) or (True, ""))
+    monkeypatch.setattr(engine_updates, "install", fake_install)
     monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
     monkeypatch.setattr(engine_updates, "write_state", lambda state: None)
     monkeypatch.setattr(engine_updates, "log_event", lambda *a, **k: None)
-    # The lock file exists, held by a live process: somebody else is installing.
-    (tmp_path / "install.lock").write_text(
-        f"{__import__('os').getpid()}\n{engine_updates.time.time()}", encoding="utf-8"
-    )
-    monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 0.2)
+
+    held = threading.Event()
+
+    def holder():
+        with engine_updates.install_lock() as mine:
+            assert mine
+            held.set()
+            time.sleep(0.5)
+            seen["held"]["ran"] = list(seen["ran"])
+            seen["released"] = time.time()
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(5)
 
     outcome = engine_updates.apply_pending_install()
+    t.join(5)
 
-    assert outcome["status"] == "busy"
-    assert ran == [], "a second installer must not touch the venv"
+    assert outcome["status"] == "updated"
+    assert seen["held"]["ran"] == [], "a second installer must not touch the venv while the lock is held"
+    assert seen["installed_at"] >= seen["released"], "it installs only after the lock is released"
+    assert seen["ran"] == ["2026.12.12"], "it installs once"
+
+
+def test_preflight_holds_the_lock_while_the_marker_exists(tmp_path, monkeypatch):
+    seen = {}
+
+    @contextlib.contextmanager
+    def fake_lock():
+        (tmp_path / "install.lock").write_text(
+            f"{os.getpid()}\n{time.time()}", encoding="utf-8"
+        )
+        seen["locked"] = True
+        try:
+            yield True
+        finally:
+            (tmp_path / "install.lock").unlink(missing_ok=True)
+
+    monkeypatch.setattr(engine_updates, "install_lock", fake_lock)
+
+    def fake_apply():
+        marker = tmp_path / "installing"
+        seen["marker"] = marker.exists()
+        seen["owner"] = marker.read_text(encoding="utf-8").splitlines()[2]
+        return {"status": "nothing"}
+
+    monkeypatch.setattr(engine_updates, "apply_pending_install", fake_apply)
+    monkeypatch.setattr(engine_updates, "pending_install_version", lambda: "2026.12.12")
+
+    assert preflight_install.install_pending() == 0
+    assert seen["locked"] is True
+    assert seen["marker"] is True, "the marker is written only under the lock"
+    assert seen["owner"] == str(os.getpid())
+    assert not (tmp_path / "installing").exists()
+    assert not (tmp_path / "install.lock").exists()
 
 
 # ── 3. every yt-dlp route is gated, and the list is complete ─────────────

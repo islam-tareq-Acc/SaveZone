@@ -19,8 +19,8 @@ ok((manifest.permissions || []).includes('cookies'), 'the cookies permission is 
 ok(Array.isArray(manifest.optional_host_permissions), 'optional host permissions exist');
 
 const fixedHosts = manifest.host_permissions || [];
-ok(fixedHosts.every((h) => /youtube|googlevideo|127\.0\.0\.1|localhost/.test(h)),
-   'the granted host permissions are YouTube and the local engine only');
+ok(fixedHosts.every((h) => /youtube|googlevideo|127\.0\.0\.1|localhost|api\.github\.com/.test(h)),
+   'the granted host permissions are YouTube, the local engine and the release check');
 ok(!fixedHosts.some((h) => h === '*://*/*' || h === '<all_urls>'), 'no all-sites host is granted up front');
 ok(fixedHosts.every((h) => h !== '*://*/*'), 'every granted host is scoped to a site');
 

@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -31,34 +32,59 @@ def test_a_lock_from_a_dead_process_is_removed(settings, monkeypatch):
     # A pid that cannot be running, with a fresh timestamp: only liveness saves us.
     lock.write_text("999999\n0", encoding="utf-8")
     monkeypatch.setattr(engine_updates, "_process_alive", lambda pid: False)
-    monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 2.0)
 
     with engine_updates.install_lock() as mine:
         assert mine is True, "a dead run's lock is taken over, not waited on"
     assert not lock.exists(), "and it is released afterwards"
 
 
-def test_a_lock_older_than_the_limit_is_removed(settings, monkeypatch):
+def test_a_lock_older_than_the_limit_is_removed(settings):
     lock = settings / "install.lock"
     lock.write_text(f"{os.getpid()}\n0", encoding="utf-8")
-    monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 2.0)
 
     assert engine_updates.lock_is_stale(lock) is True
     with engine_updates.install_lock() as mine:
         assert mine is True
 
 
-def test_a_live_lock_is_waited_on_and_then_reported(settings, monkeypatch):
-    lock = settings / "install.lock"
-    lock.write_text(f"{os.getpid()}\n{engine_updates.time.time()}", encoding="utf-8")
-    monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 0.2)
+def test_a_live_lock_is_waited_for_not_timed_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine_updates, "settings_dir", lambda: tmp_path)
+    started = threading.Event()
+    released = threading.Event()
+    order = []
 
-    with engine_updates.install_lock() as mine:
-        assert mine is False, "a live installer keeps its lock"
+    def first():
+        with engine_updates.install_lock() as mine:
+            assert mine
+            started.set()
+            assert released.wait(5)
+            order.append("first-out")
+
+    def second():
+        assert started.wait(5)
+        with engine_updates.install_lock() as mine:
+            assert mine
+            order.append("second-in")
+
+    t1 = threading.Thread(target=first)
+    t2 = threading.Thread(target=second)
+    t1.start()
+    t2.start()
+    time.sleep(0.6)
+    assert order == [], "the second installer is still waiting"
+    released.set()
+    t1.join(5)
+    t2.join(5)
+    assert order == ["first-out", "second-in"]
 
 
-def test_the_wait_is_capped(monkeypatch):
-    assert engine_updates.INSTALL_LOCK_TIMEOUT <= 120, "a launcher must not hang for a quarter of an hour"
+def test_release_does_not_delete_someone_elses_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine_updates, "settings_dir", lambda: tmp_path)
+    with engine_updates.install_lock():
+        (tmp_path / "install.lock").write_text(
+            f"999999\n{time.time()}", encoding="utf-8"
+        )
+    assert (tmp_path / "install.lock").exists()
 
 
 # ── P2: the depth is per thread, so one thread cannot unlock another ──────
@@ -67,11 +93,10 @@ def test_the_wait_is_capped(monkeypatch):
 def test_the_depth_is_per_thread_and_never_goes_negative(settings, monkeypatch):
     """A thread that holds nothing must not inherit another thread's depth."""
     seen = {}
-    monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 0.2)
 
     def other_thread():
         # This thread holds nothing, so it must go for the file lock itself and
-        # find it taken - not sail through on someone else's depth.
+        # wait for it - not sail through on someone else's depth.
         seen["depth_before"] = engine_updates._depth()
         with engine_updates.install_lock() as mine:
             seen["mine"] = mine
@@ -81,10 +106,12 @@ def test_the_depth_is_per_thread_and_never_goes_negative(settings, monkeypatch):
         assert engine_updates._depth() == 1
         t = threading.Thread(target=other_thread)
         t.start()
-        t.join()
+        time.sleep(0.6)
+        assert "mine" not in seen, "the other thread is still waiting"
 
+    t.join(5)
     assert seen["depth_before"] == 0, "the other thread starts from zero"
-    assert seen["mine"] is False, "and waits for the lock instead of bypassing it"
+    assert seen["mine"] is True, "and takes the lock once it is free"
     assert engine_updates._depth() == 0
 
 
@@ -116,17 +143,21 @@ def test_a_missing_settings_folder_is_created(settings, monkeypatch):
 
 def test_the_two_installers_test_is_not_order_dependent(settings, monkeypatch):
     """The test the reviewer saw fail: run it twice, with state left behind."""
+    monkeypatch.setattr(engine_updates, "read_state", lambda: {"pending_install": "2026.12.12"})
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
+    monkeypatch.setattr(engine_updates, "save_backup", lambda v: settings / "backup")
+    monkeypatch.setattr(engine_updates, "install", lambda v, **k: (True, ""))
+    monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
+    monkeypatch.setattr(engine_updates, "write_state", lambda state: None)
+    monkeypatch.setattr(engine_updates, "log_event", lambda *a, **k: None)
     for _ in range(2):
-        (settings / "install.lock").write_text(f"{os.getpid()}\n{engine_updates.time.time()}",
-                                               encoding="utf-8")
-        monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 0.1)
-        ran = []
-        monkeypatch.setattr(engine_updates, "read_state", lambda: {"pending_install": "2026.12.12"})
-        monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")
-        monkeypatch.setattr(engine_updates, "install", lambda v, **k: ran.append(v) or (True, ""))
+        (settings / "install.lock").write_text(
+            f"999999\n{engine_updates.time.time()}", encoding="utf-8"
+        )
+        monkeypatch.setattr(engine_updates, "_process_alive", lambda pid: False)
         outcome = engine_updates.apply_pending_install()
-        assert outcome["status"] == "busy"
-        assert ran == []
+        assert outcome["status"] == "updated", "a stale lock never blocks the install"
+        assert not (settings / "install.lock").exists()
         engine_updates._set_depth(0)
 
 
@@ -159,6 +190,28 @@ def test_a_stale_marker_does_not_close_the_routes(settings, monkeypatch, tmp_pat
     assert server.watch_preflight_install() is False, "a marker from a killed run is ignored"
     assert server.install_in_progress() is False
     assert not marker.exists(), "and cleaned up"
+
+
+def test_stale_marker_is_ignored_and_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.engine_updates, "settings_dir", lambda: tmp_path)
+    marker = tmp_path / "installing"
+    marker.write_text("2026.12.6\n1", encoding="utf-8")   # 1970: stale
+    assert server.watch_preflight_install() is False
+    assert not marker.exists()
+
+
+def test_watcher_clears_a_marker_that_dies_while_waiting(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.engine_updates, "settings_dir", lambda: tmp_path)
+    marker = tmp_path / "installing"
+    marker.write_text(f"2026.12.6\n{time.time()}", encoding="utf-8")
+    assert server.watch_preflight_install() is True
+    assert server.install_in_progress() is True
+    marker.write_text("2026.12.6\n1", encoding="utf-8")   # the install dies now
+    deadline = time.time() + 3
+    while server.install_in_progress() and time.time() < deadline:
+        time.sleep(0.05)
+    assert server.install_in_progress() is False
+    assert not marker.exists()
 
 
 def test_a_fresh_marker_closes_the_routes(settings, monkeypatch):

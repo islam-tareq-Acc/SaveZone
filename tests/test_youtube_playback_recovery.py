@@ -216,37 +216,6 @@ def test_missing_ejs_asks_yt_dlp_to_fetch_the_scripts(monkeypatch):
     assert js_runtime.remote_components_opts() == []
 
 
-def test_refusing_the_challenge_scripts_also_stops_the_github_fetch(monkeypatch, tmp_path):
-    """The refusal has to cover yt-dlp's own fetch, not only the pip install.
-
-    yt-dlp can fetch yt-dlp-ejs from GitHub by itself when the package is
-    missing, so an opt-out that skipped only the install still left a request
-    the user had said no to. With the switch set, the engine must not hand
-    yt-dlp a remote_components value at all.
-    """
-    monkeypatch.setattr(js_runtime, "ejs_version", lambda: None)
-    monkeypatch.delenv("SAVEZONE_NO_CHALLENGE_SCRIPTS", raising=False)
-    monkeypatch.setattr(server.engine_updates, "settings_dir", lambda: tmp_path)
-
-    # Nothing refused: the fetch is how a plain install still plays.
-    assert server.get_ydl_common_opts()["remote_components"] == ["ejs:github"]
-
-    # Refused in the environment.
-    monkeypatch.setenv("SAVEZONE_NO_CHALLENGE_SCRIPTS", "1")
-    assert "remote_components" not in server.get_ydl_common_opts()
-
-    # Refused in settings.json, the other documented form.
-    monkeypatch.delenv("SAVEZONE_NO_CHALLENGE_SCRIPTS")
-    (tmp_path / "settings.json").write_text(
-        '{"challenge_scripts_download": false}', encoding="utf-8"
-    )
-    assert "remote_components" not in server.get_ydl_common_opts()
-
-    # The scripts being installed locally still means there is nothing to fetch.
-    monkeypatch.setattr(js_runtime, "ejs_version", lambda: "0.9.0")
-    assert "remote_components" not in server.get_ydl_common_opts()
-
-
 # ── the JavaScript runtime path on a fresh Windows install ───────────────────
 
 def test_the_runtime_logger_is_a_one_argument_callable(monkeypatch):

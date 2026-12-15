@@ -102,6 +102,8 @@
 - مثال تاني: خلّي الوضع العام مقفول، وافتحه في تبويب واحد بس
 - استخدم واجهة التحميل عشان تجيب صيغ الصوت أو الفيديو
 - لو الفيديو جوه playlist هيظهر زرار **"تحميل البلاي ليست كاملة"** — النوع (صوت/فيديو) بيتبع التبويب اللي انت واقف عليه، الفيديوهات بتنزل بالترتيب في فولدر مستقل، وقفلك للبوب أب مش بيوقف الباتش
+- اختصارات: `Alt+Shift+P` بيشغّل أو بيوقف صوت SaveZone، و`Alt+Shift+M` بيشغّل SaveZone أو بيقفلها للتاب الحالي، و`Alt+Shift+S` بيفتح الإعدادات. تقدر تغيّرهم من `chrome://extensions/shortcuts`
+- **الكشف التلقائي في المواقع التانية (auto-detect):** افتح البوب أب وانت على صفحة مش يوتيوب، فعّل **اكتشاف التحميلات في الموقع ده**، ووافق على إذن كروم للموقع ده بس. مقفول افتراضيًا وبيتفعّل موقع واحد في كل مرة؛ الأداة بتقرا رابط الصفحة وروابط الميديا فيها، وبتظهر زرار **Download with SaveZone** لما تلاقي حاجة. شيل العلامة عشان توقفه.
 
 ---
 
@@ -212,11 +214,15 @@
 
 شوف [LICENSE](LICENSE) للتفاصيل.
 
-## Version numbering
+## التحديث
 
-The version is 1.1.0, and it stays 1.1.0.
+النسخة 1.2.0. البوب أب بيقولك لما يكون فيه إصدار أحدث، ومعاه الخطوات دي:
 
-Changes to this build do not bump the number, and the branch that goes to the upstream repository carries the same number, so the two are never out of step.
+- **لو مثبتها بـ git:** شغّل `git pull` في فولدر SaveZone، وبعدين افتح `chrome://extensions` واضغط Reload على SaveZone.
+- **لو مثبتها من ZIP:** نزّل آخر إصدار، استبدل فولدر SaveZone بالجديد، وبعدين افتح `chrome://extensions` واضغط Reload (لو كروم حافظ الملفات القديمة، شيل الإضافة واعمل Load unpacked تاني).
+- **Chrome Web Store:** لو SaveZone اتنشرت هناك، التحديث بيتثبت لوحده.
+
+الفحص بيشتغل مرة واحدة في اليوم على الأكثر عن طريق `api.github.com`. المحرك بيحدّث نفسه لوحده؛ شوف قسم التنزيلات تحت.
 
 
 ## إيه اللي SaveZone بينزّله لوحده
@@ -224,7 +230,7 @@ Changes to this build do not bump the number, and the branch that goes to the up
 تلات حاجات بس، كلها عشان يوتيوب، وكل واحدة تقدر ترفضها.
 
 1. **سكريبتات التحدي بتاعة يوتيوب (`yt-dlp-ejs`)**: باكدج صغير من PyPI بحجم مئات الكيلوبايتات. من غيرها يوتيوب مش بيدّي روابط صوت شغالة، والتشغيل بيقف على "no playable audio".
-   - ترفضها بـ `SAVEZONE_NO_CHALLENGE_SCRIPTS=1` أو `"challenge_scripts_download": false` في `settings.json`.
+   - ترفضها بـ `SAVEZONE_NO_CHALLENGE_SCRIPTS=1` أو `"challenge_scripts_download": false` في `settings.json`. لو التنزيل مسموح والباكدج مش متثبت (venv من غير pip، أو تثبيت فشل)، yt-dlp بينزّل نفس السكريبتات من GitHub مرة واحدة.
 2. **Deno 2.9.9 (مشغّل JavaScript)**: أرشيف حوالي 45 ميجا من `github.com/denoland/deno/releases/download/v2.9.9/`، بيتفك في مجلد حالة المحرك (`%LOCALAPPDATA%\SaveZone\js-runtime` على ويندوز). الـ sha256 مثبّت في `js_runtime.py`، وأي أرشيف مش مطابق بيترفض ومش بيتكتب حاجة.
    - ترفضه بـ `SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1` أو `"js_runtime_download": false`، والمحرك بيشتغل بأي مشغّل يلاقيه، واللوحة بتقول إن سكريبتات التحدي ممكن تفشل من غيره.
 3. **تحديث الداونلودر (yt-dlp)**: بيتنزّل بس لما الفحص يلاقي إصدار أحدث، وبيتثبّت في أول تشغيل للمحرك قبل ما أي عملية تحمّل yt-dlp تبدأ، مش وهو شغّال.

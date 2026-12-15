@@ -132,6 +132,48 @@ async function waitFor(fn, timeoutMs = 20000, step = 500) {
   check('video A resolves and audio plays', !!aPlaying, JSON.stringify({ overlay: aState.overlay, src: (aState.audioSrc || '').slice(0, 60), error: aState.error }));
   check('the engine was asked for video A', engineLines().some((l) => l.includes('STREAM dQw4w9WgXcQ')), '');
 
+  // 1b. The speed buttons: + → 1.25, + → 1.5, reset → 1. The real element
+  //     lives in the offscreen document, so playbackRate is read there;
+  //     offscreen.js keeps its elements in `elements`.
+  const offscreenTarget = (await listTargets()).find((t) => t.url.includes('/offscreen.html'));
+  const offCdp = offscreenTarget ? await connect(offscreenTarget) : null;
+  const readRate = () => (offCdp
+    ? offCdp.eval(`(() => {
+        const first = elements.values().next().value;
+        return first ? first.playbackRate : null;
+      })()`)
+    : Promise.resolve(null));
+  const clickSpeed = (id) => cdp.eval(`(() => {
+    const b = document.getElementById('${id}');
+    if (!b) return 'no button';
+    b.click();
+    return 'clicked';
+  })()`);
+
+  const speedButtons = await cdp.eval(`(() => [
+    !!document.getElementById('yt-speed-down'),
+    !!document.getElementById('yt-speed-up'),
+    !!document.getElementById('yt-speed-reset'),
+  ])()`);
+  check('the row has the three speed buttons',
+        speedButtons && speedButtons.every(Boolean), JSON.stringify(speedButtons));
+  check('the offscreen audio element is readable', typeof (await readRate()) === 'number');
+
+  await clickSpeed('yt-speed-up');
+  await sleep(400);
+  const rateUp1 = await readRate();
+  check('one step up plays at 1.25x', Math.abs((rateUp1 || 0) - 1.25) < 1e-6, String(rateUp1));
+
+  await clickSpeed('yt-speed-up');
+  await sleep(400);
+  const rateUp2 = await readRate();
+  check('a second step up plays at 1.5x', Math.abs((rateUp2 || 0) - 1.5) < 1e-6, String(rateUp2));
+
+  await clickSpeed('yt-speed-reset');
+  await sleep(400);
+  const rateReset = await readRate();
+  check('reset plays at 1x', Math.abs((rateReset || 0) - 1) < 1e-6, String(rateReset));
+
   // 2. Client-side navigation to video B (no page load)
   const before = engineLines().length;
   await cdp.eval(`(() => {

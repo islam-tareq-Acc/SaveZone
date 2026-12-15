@@ -39,6 +39,41 @@ def test_version_ordering():
     assert not engine_updates.is_newer(None, "2026.12.6")
 
 
+def test_a_failed_version_keeps_its_state_when_the_check_runs_again(settings, monkeypatch):
+    engine_updates.write_state({
+        "pending_install": "2026.12.12",
+        "last_result": "install_failed",
+        "last_error": {"message": "pip said no"},
+        "last_install_attempt": engine_updates.time.time(),
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
+    monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.12")
+    result = engine_updates.check_and_update(force=True)
+    state = read_state(settings)
+    assert result["status"] == "available"
+    assert result["ask_restart"] is False
+    assert state["last_result"] == "install_failed"
+    assert state["last_error"]["message"] == "pip said no"
+
+
+def test_a_different_release_resets_the_failed_state(settings, monkeypatch):
+    engine_updates.write_state({
+        "pending_install": "2026.12.12",
+        "last_result": "install_failed",
+        "last_error": {"message": "pip said no"},
+        "last_install_attempt": engine_updates.time.time(),
+    })
+    monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.10.26")
+    monkeypatch.setattr(engine_updates, "latest_version", lambda *a, **k: "2026.12.20")
+    result = engine_updates.check_and_update(force=True)
+    state = read_state(settings)
+    assert result["status"] == "available"
+    assert result["ask_restart"] is True
+    assert state["pending_install"] == "2026.12.20"
+    assert state["last_result"] == "available"
+    assert state["last_error"] is None
+
+
 def test_an_up_to_date_engine_installs_nothing(monkeypatch, settings):
     calls = []
     monkeypatch.setattr(engine_updates, "installed_version", lambda: "2026.12.6")

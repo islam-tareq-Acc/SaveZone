@@ -88,7 +88,7 @@ API_AUTH_TOKEN = "savezone-local-2026"
 
 # One source for the engine version: /ping reports it and the tests compare it
 # with manifest.json, so a release bump is this line plus the two manifests.
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 
 # Every engine process gets an identity, whichever launcher started it. The
 # popup needs it to tell "the engine restarted" from "the same process is
@@ -1253,14 +1253,13 @@ def get_ydl_common_opts(
     runtimes = js_runtime.js_runtimes_opts()
     if runtimes:
         opts["js_runtimes"] = runtimes
-    # Refusing the challenge scripts has to cover this too: yt-dlp fetches
-    # them from GitHub by itself when they are missing, so an opt-out that
-    # only skipped the pip install would still make a request the user said no
-    # to. With the switch set, playback may fail for want of the scripts -
-    # which is what the refusal says will happen.
-    remote = js_runtime.remote_components_opts()
-    if remote and engine_updates.challenge_scripts_enabled():
-        opts["remote_components"] = remote
+    # remote_components makes yt-dlp fetch the scripts from GitHub when the
+    # local package is missing. That is the same download the switch refuses,
+    # so a refusal has to turn this path off too.
+    if engine_updates.challenge_scripts_enabled():
+        remote = js_runtime.remote_components_opts()
+        if remote:
+            opts["remote_components"] = remote
     return opts
 
 
@@ -1488,6 +1487,34 @@ async def install_window_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+# Playback and the download panel ask YouTube the same question about the same
+# video, and an extraction costs seconds. The stream answer carries the full
+# format list, so /formats reuses it instead of extracting again.
+_formats_cache: dict[str, dict] = {}
+_formats_cache_lock = threading.Lock()
+FORMATS_CACHE_TTL_SECONDS = 3600
+FORMATS_CACHE_MAX_ENTRIES = 32
+
+
+def remember_formats(video_id: str, data: dict) -> None:
+    with _formats_cache_lock:
+        _formats_cache[video_id] = {"data": data, "ts": time.time()}
+        while len(_formats_cache) > FORMATS_CACHE_MAX_ENTRIES:
+            oldest = min(_formats_cache, key=lambda key: _formats_cache[key]["ts"])
+            del _formats_cache[oldest]
+
+
+def cached_formats(video_id: str) -> dict | None:
+    with _formats_cache_lock:
+        entry = _formats_cache.get(video_id)
+        if not entry:
+            return None
+        if time.time() - entry["ts"] > FORMATS_CACHE_TTL_SECONDS:
+            del _formats_cache[video_id]
+            return None
+        return entry["data"]
+
+
 @app.get("/formats/{video_id}")
 def get_formats(
     video_id: str, x_savezone_auth: str | None = Header(default=None)
@@ -1496,9 +1523,14 @@ def get_formats(
     refuse_during_install()
     video_id = sanitize_video_id(video_id)
 
+    cached = cached_formats(video_id)
+    if cached is not None:
+        return cached
     try:
         info, _client = extract_youtube_info(video_id)
-        return collect_and_dedupe_formats(info)
+        data = collect_and_dedupe_formats(info)
+        remember_formats(video_id, data)
+        return data
     except Exception as exc:
         raise HTTPException(status_code=400, detail=public_download_error(exc))
 
@@ -1604,6 +1636,20 @@ def preflight_marker_path():
     return engine_updates.settings_dir() / "installing"
 
 
+def preflight_marker_is_stale(marker) -> bool:
+    """Is this install marker from a run that was killed?
+
+    An unreadable marker, one with no timestamp, or one older than the longest
+    possible install is not an install in progress.
+    """
+    try:
+        lines = marker.read_text(encoding="utf-8").splitlines()
+        taken_at = float(lines[1].strip()) if len(lines) > 1 else 0
+    except (OSError, ValueError, IndexError):
+        return True
+    return not taken_at or (time.time() - taken_at) > engine_updates.INSTALL_LOCK_STALE_SECONDS
+
+
 def watch_preflight_install() -> bool:
     """Close the yt-dlp routes while a pre-flight install is still running.
 
@@ -1615,12 +1661,7 @@ def watch_preflight_install() -> bool:
     marker = preflight_marker_path()
     if not marker.exists():
         return False
-    try:
-        body = marker.read_text(encoding="utf-8").strip()
-        taken_at = float(body.partition("\n")[2].strip() or 0)
-    except (OSError, ValueError):
-        taken_at = 0
-    if not taken_at or (time.time() - taken_at) > engine_updates.INSTALL_LOCK_STALE_SECONDS:
+    if preflight_marker_is_stale(marker):
         # A marker from a run that was killed is not an install in progress.
         try:
             marker.unlink()
@@ -1632,7 +1673,15 @@ def watch_preflight_install() -> bool:
     logger.info("An install is already running; yt-dlp routes are closed until it ends")
 
     def wait_for_it() -> None:
+        # The install can die after this watcher starts (Ctrl+C, Task Manager),
+        # and then nobody removes the marker. Age it out here too.
         while marker.exists():
+            if preflight_marker_is_stale(marker):
+                try:
+                    marker.unlink()
+                except OSError:
+                    pass
+                break
             time.sleep(1)
         _set_install_in_progress(False)
         logger.info("The install finished; yt-dlp routes are open again")
@@ -4091,6 +4140,7 @@ def get_stream(
     try:
         try:
             info = _extract_info_for_stream(video_id)
+            remember_formats(video_id, collect_and_dedupe_formats(info))
         except NoPlayableAudioError as exc:
             # Which of the three problems this is, and the line to ask him for.
             code = stream_no_audio_code(

@@ -82,8 +82,6 @@ let preferredAudioLang = null;
   const API_BASE = 'http://127.0.0.1:18743';
   const API_AUTH_TOKEN = 'savezone-local-2026';
 
-  const PLAYBACK_SPEED_OPTIONS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.25', '2.5', '2.75', '3'];
-
   const SESSION_STATUS = {
     DETECTING: 'detecting',
     LOADING_STREAM: 'loading-stream',
@@ -1073,9 +1071,10 @@ let preferredAudioLang = null;
   }
 
   function syncPlaybackSpeedControls() {
-    const speedSelect = document.getElementById('yt-speed');
-    if (speedSelect) {
-      speedSelect.value = String(playbackSpeed);
+    // The reset button doubles as the display: its label is the speed in use.
+    const speedReset = document.getElementById('yt-speed-reset');
+    if (speedReset) {
+      speedReset.textContent = `${playbackSpeed}x`;
     }
   }
 
@@ -1580,6 +1579,44 @@ let preferredAudioLang = null;
         background: rgba(24, 184, 113, 0.10) !important;
       }
 
+      /* Speed group: only while audio mode is on. */
+      .ytap-native-wrapper .ytap-native-speed {
+        display: none !important;
+        align-items: center !important;
+        gap: 2px !important;
+      }
+
+      .ytap-native-wrapper[data-speed="on"] .ytap-native-speed {
+        display: inline-flex !important;
+      }
+
+      .ytap-native-wrapper .ytap-native-speed-btn {
+        min-width: 28px !important;
+        height: 28px !important;
+        padding: 0 4px !important;
+        border-radius: 8px !important;
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        color: var(--yt-spec-text-primary, #fff) !important;
+        font: 600 11px/1 system-ui, sans-serif !important;
+        cursor: pointer !important;
+      }
+
+      .ytap-native-wrapper .ytap-native-speed-btn:hover {
+        background: rgba(255, 255, 255, 0.10) !important;
+        border-color: rgba(255, 255, 255, 0.10) !important;
+      }
+
+      html:not([dark]) .ytap-native-wrapper .ytap-native-speed-btn:hover {
+        background: rgba(0, 0, 0, 0.06) !important;
+        border-color: rgba(0, 0, 0, 0.08) !important;
+      }
+
+      .ytap-native-wrapper .ytap-native-speed #yt-speed-reset {
+        min-width: 34px !important;
+        font-variant-numeric: tabular-nums !important;
+      }
+
       .ytap-spin {
         animation: ytap-spin 0.9s linear infinite;
         transform-origin: center;
@@ -1784,6 +1821,7 @@ let preferredAudioLang = null;
     toggleBtn.title = 'Toggle SaveZone Audio Mode';
 
     const updateToggleIcon = (enabled) => {
+      wrapper.dataset.speed = enabled ? 'on' : 'off';
       toggleBtn.dataset.enabled = enabled ? 'true' : 'false';
       toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
       setHTML(toggleBtn, isLoading ? `
@@ -1800,7 +1838,6 @@ let preferredAudioLang = null;
 	      `);
     };
 
-    updateToggleIcon(isEnabled);
     toggleBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1832,8 +1869,61 @@ let preferredAudioLang = null;
       }
     });
 
+    // 3. Speed group: − / current / + in the same row, between video and title.
+    const speedGroup = document.createElement('span');
+    speedGroup.className = 'ytap-native-speed';
+    speedGroup.setAttribute('role', 'group');
+    speedGroup.setAttribute('aria-label', 'Playback speed');
+
+    const speedDown = document.createElement('button');
+    speedDown.className = 'ytap-native-speed-btn';
+    speedDown.id = 'yt-speed-down';
+    speedDown.type = 'button';
+    speedDown.setAttribute('aria-label', 'Slower');
+    speedDown.title = 'Slower';
+    speedDown.textContent = '−';
+
+    const speedReset = document.createElement('button');
+    speedReset.className = 'ytap-native-speed-btn';
+    speedReset.id = 'yt-speed-reset';
+    speedReset.type = 'button';
+    speedReset.setAttribute('aria-label', 'Reset playback speed');
+    speedReset.title = 'Reset to 1x';
+    speedReset.textContent = '1x';
+
+    const speedUp = document.createElement('button');
+    speedUp.className = 'ytap-native-speed-btn';
+    speedUp.id = 'yt-speed-up';
+    speedUp.type = 'button';
+    speedUp.setAttribute('aria-label', 'Faster');
+    speedUp.title = 'Faster';
+    speedUp.textContent = '+';
+
+    speedDown.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyPlaybackSpeed(SaveZoneSpeed.next(playbackSpeed, -1));
+    });
+    speedUp.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyPlaybackSpeed(SaveZoneSpeed.next(playbackSpeed, 1));
+    });
+    speedReset.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyPlaybackSpeed(SaveZoneSpeed.reset());
+    });
+
+    speedGroup.appendChild(speedDown);
+    speedGroup.appendChild(speedReset);
+    speedGroup.appendChild(speedUp);
+
     wrapper.appendChild(toggleBtn);
     wrapper.appendChild(downloadBtn);
+    wrapper.appendChild(speedGroup);
+    updateToggleIcon(isEnabled);
+    syncPlaybackSpeedControls();
 
     mountNativeButtons(wrapper, mount);
 
@@ -3352,34 +3442,6 @@ let preferredAudioLang = null;
           color: var(--ytap-text-secondary);
         }
 
-        .ytap-speed {
-          margin-left: auto;
-          flex-shrink: 0;
-        }
-
-        .ytap-speed select {
-          -webkit-appearance: none;
-          appearance: none;
-          background: var(--ytap-bg-elevated);
-          border: 1px solid var(--ytap-border);
-          color: var(--ytap-text-secondary);
-          font-size: 10px;
-          font-weight: 600;
-          padding: 4px 20px 4px 8px;
-          border-radius: 9999px;
-          outline: none;
-          cursor: pointer;
-          background-image: url("data:image/svg+xml,%3Csvg width='8' height='5' viewBox='0 0 8 5' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L4 4L7 1' stroke='%2364758B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: right 7px center;
-        }
-
-        .ytap-speed select:hover,
-        .ytap-speed select:focus {
-          border-color: var(--ytap-accent);
-          color: var(--ytap-text);
-        }
-
         /* ── Light mode overrides ── */
         .yt-audio-player.light-mode {
           --ytap-bg: #FFFFFF;
@@ -3483,11 +3545,6 @@ let preferredAudioLang = null;
               </svg>
             </button>
             <input type="range" min="0" max="100" value="100" id="yt-volume" aria-label="Volume">
-          </div>
-          <div class="ytap-speed">
-            <select id="yt-speed" aria-label="Playback speed">
-              ${PLAYBACK_SPEED_OPTIONS.map((speed) => `<option value="${speed}"${speed === '1' ? ' selected' : ''}>${speed}x</option>`).join('')}
-            </select>
           </div>
         </div>
 
@@ -3602,7 +3659,6 @@ let preferredAudioLang = null;
     const rewindBtn = document.getElementById('yt-rewind');
     const forwardBtn = document.getElementById('yt-forward');
     const muteBtn = document.getElementById('yt-mute');
-    const speedSelect = document.getElementById('yt-speed');
     const volumeOnIcon = document.querySelector('.ytap-volume-on-icon');
     const volumeOffIcon = document.querySelector('.ytap-volume-off-icon');
     let prevVolume = 100;
@@ -3700,11 +3756,6 @@ let preferredAudioLang = null;
     }
 
     if (playBtn) playBtn.addEventListener('click', togglePlayback);
-    if (speedSelect) {
-      speedSelect.addEventListener('change', () => {
-        applyPlaybackSpeed(speedSelect.value);
-      });
-    }
     wireExtras();
 
     const alangSelect = document.getElementById('yt-alang');
@@ -4605,6 +4656,35 @@ let preferredAudioLang = null;
         window._updateNativeToggle(desiredEnabled);
       }
       sendResponse({ success: true });
+      return true;
+    } else if (message.type === 'SHORTCUT') {
+      // The same actions as the visible buttons (#12).
+      if (message.command === 'toggle-playback') {
+        if (!audioElement) {
+          sendResponse({ success: false });
+          return true;
+        }
+        if (audioElement.paused) {
+          playMedia(audioElement, 'shortcut')
+            .catch(e => debugLog('Play failed:', e && e.name));
+        } else {
+          pauseMedia(audioElement, 'shortcut');
+        }
+        sendResponse({ success: true });
+        return true;
+      }
+      if (message.command === 'toggle-savezone') {
+        const desired = !isEnabled;
+        const nativeToggleBtn = document.getElementById('ytap-native-toggle');
+        if (nativeToggleBtn && typeof nativeToggleBtn.click === 'function') {
+          nativeToggleBtn.click();
+        } else {
+          applyAudioModeState(desired, 'shortcut-toggle');
+        }
+        sendResponse({ success: true });
+        return true;
+      }
+      sendResponse({ success: false });
       return true;
     } else if (message.type === 'STATE_CHANGED') {
       debugLog('[CONTENT] STATE_CHANGED received:', message.enabled);

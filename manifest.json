@@ -3,7 +3,7 @@
   "minimum_chrome_version": "116",
   "name": "SaveZone",
   "short_name": "SaveZone",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Play YouTube through a local audio engine, download audio/video and playlists from YouTube or any yt-dlp-supported link, and hide distractions with Focus Mode.",
   "author": "Abdelrahman Zaki and Islam Tareq",
   "permissions": [
@@ -19,7 +19,8 @@
     "*://*.youtube.com/*",
     "*://*.googlevideo.com/*",
     "http://127.0.0.1:18743/*",
-    "http://localhost:18743/*"
+    "http://localhost:18743/*",
+    "https://api.github.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -37,6 +38,20 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "commands": {
+    "toggle-playback": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Play or pause SaveZone audio"
+    },
+    "toggle-savezone": {
+      "suggested_key": { "default": "Alt+Shift+M" },
+      "description": "Turn SaveZone on or off for this tab"
+    },
+    "open-settings": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Open SaveZone settings"
+    }
+  },
   "content_scripts": [
     {
       "matches": [
@@ -45,6 +60,7 @@
       "js": [
         "remote_audio.js",
         "player_support.js",
+        "playback_speed.js",
         "content.js"
       ],
       "run_at": "document_end"

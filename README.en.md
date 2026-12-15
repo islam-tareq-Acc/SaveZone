@@ -101,6 +101,8 @@ Offline/locked-down machines:
 - Example: set global OFF, then turn one tab ON to enable audio mode only in that tab
 - Use the download UI to fetch audio/video formats
 - Videos inside a playlist show a **"Download full playlist"** button — the kind (audio/video) follows the sub-tab you're on, videos download in order into their own folder, and closing the popup doesn't stop the batch
+- Shortcuts: `Alt+Shift+P` plays or pauses SaveZone audio, `Alt+Shift+M` turns SaveZone on or off for the current tab, and `Alt+Shift+S` opens its settings. Change them on `chrome://extensions/shortcuts`
+- **Auto-detect on other sites:** open the popup on a page that is not YouTube, tick **Detect downloads on this site**, and accept Chrome's permission for that one site. It is off by default and works one site at a time; the detector reads the page URL and its media URLs, and shows a **Download with SaveZone** button when it finds one. Untick the box to stop it.
 
 ---
 
@@ -212,11 +214,15 @@ For anything security related, report it privately rather than in a public issue
 
 See [LICENSE](LICENSE) for details.
 
-## Version numbering
+## Updating
 
-The version is 1.1.0, and it stays 1.1.0.
+The version is 1.2.0. The popup tells you when a newer release exists, with these steps:
 
-Changes to this build do not bump the number, and the branch that goes to the upstream repository carries the same number, so the two are never out of step.
+- **Installed with git:** run `git pull` in the SaveZone folder, then open `chrome://extensions` and press Reload on SaveZone.
+- **Installed from a ZIP:** download the latest release ZIP, replace the SaveZone folder with the new one, then open `chrome://extensions` and press Reload (remove and load unpacked again if Chrome kept the old files).
+- **Chrome Web Store:** if SaveZone is published there, updates install by themselves.
+
+The check runs at most once a day through `api.github.com`. The engine updates itself separately; see the downloads section below.
 
 
 ## What SaveZone downloads by itself
@@ -228,7 +234,7 @@ Three things leave this machine's disk or network footprint, all of them for You
 - **What:** a small pure-Python package (`yt-dlp-ejs`, a few hundred KB), installed with pip from PyPI.
 - **Why:** since late 2025 YouTube signs its stream URLs with a JavaScript challenge. Without the scripts that solve it, the clients that hand over audio-only formats answer with an empty list and playback ends as "no playable audio".
 - **Where:** PyPI, package `yt-dlp-ejs`, no other dependency is pulled in.
-- **Refuse it:** set `SAVEZONE_NO_CHALLENGE_SCRIPTS=1`, or `"challenge_scripts_download": false` in the engine's `settings.json`. Nothing is downloaded; the Diagnostics panel says challenge scripts are off and YouTube playback may fail.
+- **Refuse it:** set `SAVEZONE_NO_CHALLENGE_SCRIPTS=1`, or `"challenge_scripts_download": false` in the engine's `settings.json`. Nothing is downloaded; the Diagnostics panel says challenge scripts are off and YouTube playback may fail. When the scripts are allowed but the package is missing (a uv venv without pip, or a failed install), yt-dlp fetches the same scripts from GitHub once.
 
 ### 2. Deno 2.9.9, the JavaScript runtime
 
