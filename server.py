@@ -248,7 +248,7 @@ async def lifespan(app: FastAPI):
     # A plain `pip install yt-dlp` has no challenge scripts. The updater would
     # add them on its next install, but not until a newer release exists, so ask
     # for them once here instead of waiting.
-    if js_runtime.ejs_version() is None:
+    if js_runtime.ejs_version() is None and not running_under_pytest():
         threading.Thread(target=engine_updates.ensure_challenge_scripts, daemon=True,
                          name="savezone-ejs").start()
     yield
@@ -1473,7 +1473,9 @@ async def install_window_middleware(request: Request, call_next):
     """
     if install_in_progress():
         path = request.url.path.rstrip("/") or "/"
-        if any(pattern.match(path) for pattern in _INSTALL_WINDOW_PATHS):
+        if path not in ALWAYS_OPEN_ROUTES and any(
+            pattern.match(path) for pattern in _INSTALL_WINDOW_PATHS
+        ):
             return JSONResponse(
                 status_code=503,
                 content={"detail": "SaveZone is installing the downloader update. Try again in a moment."},
@@ -1547,10 +1549,10 @@ _restart_watcher_started = False
 def active_download_count() -> int:
     """Downloads that are working right now, i.e. not safe to cut.
 
-    A paused download is deliberately not counted. The reviewer's point was
-    that a paused download left the engine saying "restarting" for ever: it
-    never finishes, so the wait never ends. Paused work stays in the queue and
-    is resumed after the restart.
+    A paused download is deliberately not counted. It never finishes, so
+    waiting on it would leave the engine saying "restarting" for ever. It also
+    cannot survive a restart - the queue lives in memory - so a restart closes
+    it as cancelled instead of pretending it will continue afterwards.
     """
     with _downloads_lock:
         return sum(
@@ -1608,6 +1610,18 @@ def watch_preflight_install() -> bool:
     marker = preflight_marker_path()
     if not marker.exists():
         return False
+    try:
+        body = marker.read_text(encoding="utf-8").strip()
+        taken_at = float(body.partition("\n")[2].strip() or 0)
+    except (OSError, ValueError):
+        taken_at = 0
+    if not taken_at or (time.time() - taken_at) > engine_updates.INSTALL_LOCK_STALE_SECONDS:
+        # A marker from a run that was killed is not an install in progress.
+        try:
+            marker.unlink()
+        except OSError:
+            pass
+        return False
     _set_install_in_progress(True)
     logger = logging.getLogger("uvicorn.error")
     logger.info("An install is already running; yt-dlp routes are closed until it ends")
@@ -1620,6 +1634,16 @@ def watch_preflight_install() -> bool:
 
     threading.Thread(target=wait_for_it, name="savezone-install-watch", daemon=True).start()
     return True
+
+
+def running_under_pytest() -> bool:
+    """The test suite imports this app dozens of times; it must not install.
+
+    Every lifespan starts the challenge-script thread, and under pytest that
+    means a leaked thread and a pip run per test. The suite disables it here
+    rather than in each test.
+    """
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
 
 
 def launcher_advice() -> str:

@@ -230,7 +230,7 @@ def test_the_engine_watches_a_preflight_that_is_still_running(monkeypatch, tmp_p
 
     real_sleep = _t.sleep  # captured before the stub replaces it everywhere
     marker = tmp_path / "installing"
-    marker.write_text("1", encoding="utf-8")
+    marker.write_text(f"2026.12.12\n{server.engine_updates.time.time()}", encoding="utf-8")
     # The watcher spins without sleeping, so the marker decides when it ends.
     monkeypatch.setattr(server.time, "sleep", lambda *_: None)
 

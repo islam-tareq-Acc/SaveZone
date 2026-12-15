@@ -47,7 +47,13 @@ Only these requests:
 
 Rolling a bad release back is done entirely on your machine from a copy SaveZone keeps in its settings folder. It needs no network.
 
-There is no other outbound traffic. In particular, the extension's own scripts talk only to the local engine at `127.0.0.1:18743`; there is no call to any developer-owned or third-party service, no analytics and no crash reporting, and no usage data is collected, sold or shared.
+The three downloads described below are the only other outbound traffic, and each one can be refused.
+
+- **yt-dlp itself** comes from PyPI, and only when the background check finds a newer release. It is installed at the next start by the launcher's pre-flight step, never under a running engine. Refuse it with `SAVEZONE_NO_UPDATE_CHECK=1`.
+- **yt-dlp-ejs**, YouTube's challenge scripts: a small pure-Python package installed from PyPI, because YouTube signs its stream URLs with a JavaScript challenge and playback fails without the scripts. Refuse it with `SAVEZONE_NO_CHALLENGE_SCRIPTS=1`, or `"challenge_scripts_download": false` in `settings.json`.
+- **Deno 2.9.9**, the JavaScript runtime that runs that challenge: one archive of about 45 MB from `https://github.com/denoland/deno/releases/download/v2.9.9/`, unpacked into the engine's state folder. Its sha256 is pinned and an archive that does not match is refused. Refuse the download entirely with `SAVEZONE_NO_JS_RUNTIME_DOWNLOAD=1`, or `"js_runtime_download": false` in `settings.json`; the engine then runs on whatever JavaScript runtime it can find, and YouTube playback may fail without one.
+
+None of these requests carries anything about you: they are plain downloads from PyPI and GitHub, with no identifier, no query about your media and no telemetry. Beyond them, the extension's own scripts talk only to the local engine at `127.0.0.1:18743`; there is no call to any developer-owned or third-party service, no analytics and no crash reporting, and no usage data is collected, sold or shared.
 
 ## Permissions and why each one exists
 

@@ -5,6 +5,10 @@ restart they perform. That ordering is the whole point: the files on disk are
 swapped while no process that has loaded yt-dlp exists, so the mixed state of
 an old core in memory against new files on disk cannot happen at all.
 
+It also holds the install marker for as long as it runs, so an engine started
+at the same moment closes its yt-dlp routes instead of serving against a
+half-swapped install.
+
 This file must never import yt_dlp, directly or through anything it imports.
 engine_updates only uses the standard library, and the test suite proves that
 yt_dlp is absent from sys.modules while the install runs.
@@ -34,8 +38,29 @@ def install_pending() -> int:
     target = engine_updates.pending_install_version()
     if not target:
         return 0
+    ready, left = engine_updates.install_retry_ready()
+    if not ready:
+        print(
+            f"SaveZone: not retrying {target} for another {int(left // 60)} minutes "
+            "after the last attempt failed",
+            flush=True,
+        )
+        return 0
     print(f"SaveZone: installing downloader {target} before the engine starts", flush=True)
-    outcome = engine_updates.apply_pending_install()
+    marker = engine_updates.settings_dir() / "installing"
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(f"{target}\n{__import__('time').time()}", encoding="utf-8")
+    except OSError:
+        marker = None
+    try:
+        outcome = engine_updates.apply_pending_install()
+    finally:
+        if marker is not None:
+            try:
+                marker.unlink()
+            except OSError:
+                pass
     status = outcome.get("status")
     if status == "updated":
         print(f"SaveZone: downloader {target} installed", flush=True)

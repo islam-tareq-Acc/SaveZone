@@ -111,8 +111,10 @@ def test_two_installs_do_not_fight(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_updates, "verify", lambda v, **k: (True, ""))
     monkeypatch.setattr(engine_updates, "write_state", lambda state: None)
     monkeypatch.setattr(engine_updates, "log_event", lambda *a, **k: None)
-    # The lock file exists: somebody else is installing.
-    (tmp_path / "install.lock").write_text("999", encoding="utf-8")
+    # The lock file exists, held by a live process: somebody else is installing.
+    (tmp_path / "install.lock").write_text(
+        f"{__import__('os').getpid()}\n{engine_updates.time.time()}", encoding="utf-8"
+    )
     monkeypatch.setattr(engine_updates, "INSTALL_LOCK_TIMEOUT", 0.2)
 
     outcome = engine_updates.apply_pending_install()

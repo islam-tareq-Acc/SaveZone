@@ -432,72 +432,165 @@ def challenge_scripts_enabled() -> bool:
 # How long a second installer waits for the first one before giving up. The
 # pre-flight can run for minutes on a slow network; waiting is right, but not
 # for ever.
-INSTALL_LOCK_TIMEOUT = 900.0
-_local_lock = threading.Lock()
-_install_depth = 0
+# How long a second installer waits before giving up. The pre-flight can run for
+# minutes on a slow network, but a launcher must not sit there for a quarter of
+# an hour because a lock file was left behind by a killed run.
+INSTALL_LOCK_TIMEOUT = 120.0
+# A lock older than this, or one whose process is gone, is from a run that died.
+INSTALL_LOCK_STALE_SECONDS = 1800.0
+# A release that failed its install is not retried on every single launch.
+INSTALL_RETRY_DELAY_SECONDS = 6 * 3600.0
+
+# Depth is per thread, not per process: two threads installing at once must
+# still take the file lock, and a thread that never released must not make the
+# next thread skip it.
+_local = threading.local()
+
+
+def _depth() -> int:
+    return getattr(_local, "depth", 0)
+
+
+def _set_depth(value: int) -> None:
+    _local.depth = value
 
 
 def install_lock_path():
     return settings_dir() / "install.lock"
 
 
+def _process_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        # os.kill(pid, 0) is not a probe on Windows; ask the kernel instead.
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+        if handle:
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    return True
+
+
+def lock_is_stale(path) -> bool:
+    """Is this lock file from a run that is gone?
+
+    The file carries the pid and the time it was taken. A dead pid, an
+    unreadable body, or a lock older than INSTALL_LOCK_STALE_SECONDS means the
+    run that held it is not coming back.
+    """
+    try:
+        body = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    pid_text, _, stamp_text = body.partition("\n")
+    try:
+        pid = int(pid_text.strip() or 0)
+        taken_at = float(stamp_text.strip() or 0)
+    except ValueError:
+        return True
+    if not taken_at or (time.time() - taken_at) > INSTALL_LOCK_STALE_SECONDS:
+        return True
+    if pid and pid != os.getpid() and not _process_alive(pid):
+        return True
+    return False
+
+
 @contextmanager
 def install_lock(timeout: float | None = None):
-    """One installer at a time, across processes.
+    """One installer at a time, across processes and across threads.
 
     The pre-flight runs from the launcher while an engine may still be up from
     an older start, and the challenge scripts can be installed at the same
     time. Two pip runs into the same venv is how a half-written package
-    happens, so whoever gets the lock installs and the other one waits.
+    happens, so whoever gets the lock installs and the other one waits - but
+    only for INSTALL_LOCK_TIMEOUT, and a lock left by a killed run is removed
+    instead of waited on.
     """
-    # Re-entrant inside one process: install() asks for the challenge scripts,
-    # which installs through pip as well, and a plain file lock would make the
-    # outer installer wait for itself until the timeout.
-    global _install_depth
-    with _local_lock:
-        if _install_depth:
-            _install_depth += 1
-            nested = True
-        else:
-            nested = False
-    if nested:
+    if _depth():
+        # Same thread, already holding it: install() asks for the challenge
+        # scripts, which installs through pip as well.
+        _set_depth(_depth() + 1)
         try:
             yield True
         finally:
-            with _local_lock:
-                _install_depth -= 1
+            _set_depth(_depth() - 1)
         return
+
     path = install_lock_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log_event("install", f"cannot use the install folder ({exc}); installing without a lock")
+        _set_depth(1)
+        try:
+            yield True
+        finally:
+            _set_depth(0)
+        return
+
     deadline = time.time() + (INSTALL_LOCK_TIMEOUT if timeout is None else timeout)
-    held = False
     while True:
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
+            if lock_is_stale(path):
+                log_event("install", "removed an install lock left behind by a run that is gone")
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                continue
             if time.time() >= deadline:
-                log_event("install", "another install is still running; not starting a second one")
+                log_event(
+                    "install",
+                    "another install is still running; not starting a second one",
+                )
                 yield False
                 return
             time.sleep(0.5)
             continue
         try:
-            os.write(fd, str(os.getpid()).encode())
+            os.write(fd, f"{os.getpid()}\n{time.time()}".encode())
         finally:
             os.close(fd)
-        held = True
         break
-    with _local_lock:
-        _install_depth = 1
+
+    _set_depth(1)
     try:
         yield True
     finally:
-        with _local_lock:
-            _install_depth = 0
-        if held:
-            try:
-                path.unlink()
-            except OSError:
-                pass
+        _set_depth(0)
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def install_retry_ready() -> tuple[bool, float]:
+    """May a failed release be tried again, and if not, how long is left?
+
+    A release that fails its install stays pending, but a launch that keeps
+    retrying it every time is a machine that never gets a working engine. The
+    wait is INSTALL_RETRY_DELAY_SECONDS from the last attempt.
+    """
+    with _LOCK:
+        state = read_state()
+    if state.get("last_result") != "install_failed":
+        return True, 0.0
+    last = float(state.get("last_install_attempt") or 0)
+    left = INSTALL_RETRY_DELAY_SECONDS - (time.time() - last)
+    return (left <= 0), max(0.0, left)
 
 
 def ensure_challenge_scripts(timeout: float = 600.0) -> bool:
@@ -603,9 +696,10 @@ def check_and_update(force: bool = False) -> dict:
 
     Installing a release into the venv a running engine is using is the defect
     the review found: yt-dlp lazy-loads its extractors, so the process keeps the
-    old core in memory while the files on disk are new. The release is recorded
-    here, and the install happens inside the restart sequence, in a process that
-    is about to be replaced by one that starts on the new files.
+    old core in memory while the files on disk are new. The release is only
+    recorded here; the launcher's pre-flight (preflight_install.py) installs it
+    before it starts a process that imports yt-dlp, so no running engine ever
+    swaps the files underneath itself.
     """
     with _LOCK:
         state = read_state()
@@ -657,12 +751,14 @@ def pending_install_version() -> str | None:
 
 
 def apply_pending_install() -> dict:
-    """Install the recorded release, inside the restart sequence.
+    """Install the recorded release. Only the pre-flight calls this.
 
-    Called by the restart path once nothing is playing or downloading: save the
-    working copy, install, verify. A release that fails its check is rolled back
-    and the engine still restarts, on the old version, with last_result
-    "install_failed" so the popup can say what happened.
+    Called by preflight_install.py, from a process that has not imported yt_dlp,
+    before the launcher starts the engine: save the working copy, install,
+    verify. A release that fails its check is rolled back and the engine still
+    starts, on the old version, with last_result "install_failed" so the popup
+    can say what happened. The next launch retries it only after
+    INSTALL_RETRY_DELAY_SECONDS.
     """
     with install_lock() as mine:
         if not mine:
@@ -678,6 +774,8 @@ def _apply_pending_install_locked() -> dict:
         if not target:
             return {"status": "nothing", "current": current}
         now = time.time()
+        state["last_install_attempt"] = now
+        write_state(state)
 
         if not save_backup(current):
             state.update({

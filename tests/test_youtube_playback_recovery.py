@@ -251,6 +251,9 @@ def test_missing_challenge_scripts_are_requested_at_startup(monkeypatch):
     called = {}
     monkeypatch.setattr(server.js_runtime, "ensure_runtime_in_background", lambda log=None: None)
     monkeypatch.setattr(server.js_runtime, "ejs_version", lambda: None)
+    # The suite disables this thread for real runs; here we test what a real
+    # launch does, so step outside that.
+    monkeypatch.setattr(server, "running_under_pytest", lambda: False)
     monkeypatch.setattr(server.engine_updates, "ensure_challenge_scripts", lambda *a, **k: called.setdefault("yes", True))
 
     from fastapi.testclient import TestClient as _TC

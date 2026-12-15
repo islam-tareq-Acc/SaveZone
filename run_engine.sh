@@ -303,6 +303,7 @@ start_server_once() {
             >> "$LOG_FILE" 2>&1 &
     else
         if command -v uv >/dev/null 2>&1; then
+            preflight_install
             uv run --project "$PROJECT_DIR" uvicorn server:app \
                 --host "$SERVER_HOST" \
                 --port "$SERVER_PORT" \
