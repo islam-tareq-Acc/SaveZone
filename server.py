@@ -1253,8 +1253,13 @@ def get_ydl_common_opts(
     runtimes = js_runtime.js_runtimes_opts()
     if runtimes:
         opts["js_runtimes"] = runtimes
+    # Refusing the challenge scripts has to cover this too: yt-dlp fetches
+    # them from GitHub by itself when they are missing, so an opt-out that
+    # only skipped the pip install would still make a request the user said no
+    # to. With the switch set, playback may fail for want of the scripts -
+    # which is what the refusal says will happen.
     remote = js_runtime.remote_components_opts()
-    if remote:
+    if remote and engine_updates.challenge_scripts_enabled():
         opts["remote_components"] = remote
     return opts
 
