@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const source = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
 
 let pass = 0;

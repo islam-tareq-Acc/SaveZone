@@ -4,10 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
-const contentSrc = fs.readFileSync(path.join(root, 'content.js'), 'utf8');
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const { root, extension } = require('./paths');
+const source = fs.readFileSync(path.join(extension, 'background.js'), 'utf8');
+const contentSrc = fs.readFileSync(path.join(extension, 'content.js'), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
 const readmeEn = fs.readFileSync(path.join(root, 'README.en.md'), 'utf8');
 const readmeAr = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 
@@ -132,7 +132,7 @@ vm.runInContext(source, vm.createContext({
      'the fallback opens popup.html in a tab');
 
   // 8. The popup consumes the request once.
-  const popupSrc = fs.readFileSync(path.join(root, 'popup.js'), 'utf8');
+  const popupSrc = fs.readFileSync(path.join(extension, 'popup.js'), 'utf8');
   ok(/sz_open_settings/.test(popupSrc), 'the popup reads the flag');
   ok(/location\.search/.test(popupSrc), 'the popup also accepts ?open=settings');
 

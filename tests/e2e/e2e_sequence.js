@@ -100,7 +100,7 @@ async function waitFor(fn, timeoutMs = 20000, step = 500) {
   const browser = new CDP(version.webSocketDebuggerUrl);
   await browser.open();
   const loaded = await browser.send('Extensions.loadUnpacked', {
-    path: '/home/sandbox/work/savezone/extension',
+    path: '/home/sandbox/work/savezone/dist/extension',
   });
   console.log('[e2e] extension id:', loaded.result && loaded.result.id);
   await sleep(1500);
@@ -236,7 +236,7 @@ async function waitFor(fn, timeoutMs = 20000, step = 500) {
   });
   const diag = diagRes.ok ? await diagRes.json() : null;
   check('diagnostics endpoint answers', !!diag && !!diag.clients, diag ? Object.keys(diag).join(',') : 'none');
-  const builtPopup = fs.readFileSync('/home/sandbox/work/savezone/extension/popup.html', 'utf8');
+  const builtPopup = fs.readFileSync('/home/sandbox/work/savezone/dist/extension/popup.html', 'utf8');
   check('the built popup carries the diagnostics panel', builtPopup.includes('diagnosticsPanel'));
 
   // 7. The Diagnostics panel itself, rendered in the real popup page.

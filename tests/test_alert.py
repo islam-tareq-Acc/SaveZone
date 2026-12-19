@@ -150,7 +150,7 @@ class TestAlertDetection:
     def test_extension_checks_for_alert_file(self):
         """Browser extension checks for alert file on startup."""
         # This tests the concept - actual implementation in popup.js
-        script_path = Path(__file__).parent.parent / "popup.js"
+        script_path = Path(__file__).parent.parent / "src" / "extension" / "popup.js"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -215,7 +215,7 @@ class TestAlertIntegration:
 
     def test_create_alert_function_exists(self):
         """Verify create_alert function exists in script."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -223,7 +223,7 @@ class TestAlertIntegration:
 
     def test_clear_alert_function_exists(self):
         """Verify clear_alert function exists in script."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -231,7 +231,7 @@ class TestAlertIntegration:
 
     def test_alert_functions_use_correct_paths(self, engine_config: dict):
         """Alert functions use correct file paths."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -243,7 +243,7 @@ class TestAlertIntegration:
         """Alert content matches what extension expects."""
         expected_fields = ["timestamp", "reason", "message"]
 
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

@@ -5,7 +5,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 const path = require('path');
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'session_cookies.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension', 'session_cookies.js'), 'utf8');
 const sandbox = { console, module: { exports: {} } };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);

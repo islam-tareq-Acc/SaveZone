@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const source = fs.readFileSync(path.join(root, 'autodetect.js'), 'utf8');
 const popupHtml = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const popupJs = fs.readFileSync(path.join(root, 'popup.js'), 'utf8');

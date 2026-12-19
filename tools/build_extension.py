@@ -8,7 +8,8 @@ import json
 import re
 import shutil
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "src" / "extension"
 FILES = [
     "manifest.json", "background.js", "remote_audio.js", "player_support.js", "playback_speed.js", "offscreen.html", "offscreen.js", "content.js", "download_names.js",
     "popup.html", "popup.css", "popup.js", "i18n.js", "advanced.html", "advanced.css", "advanced.js", "session_cookies.js",
@@ -19,14 +20,14 @@ FOLDERS = ["icons", "player"]
 
 
 def build(destination: Path | None = None) -> Path:
-    dest = destination or ROOT / "extension"
+    dest = destination or ROOT / "dist" / "extension"
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     for name in FILES:
-        shutil.copy2(ROOT / name, dest / name)
+        shutil.copy2(SOURCE / name, dest / name)
     for name in FOLDERS:
-        shutil.copytree(ROOT / name, dest / name, dirs_exist_ok=True)
+        shutil.copytree(SOURCE / name, dest / name, dirs_exist_ok=True)
     manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
     expected = [manifest["background"]["service_worker"], manifest["action"]["default_popup"]]
     expected += ["offscreen.html", "offscreen.js"]

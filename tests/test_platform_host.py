@@ -13,13 +13,14 @@ import pytest
 import native_host
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "start_audio_engine.sh"
+LINUX = ROOT / "launchers" / "linux"
+SCRIPT = LINUX / "start_audio_engine.sh"
 HOST_ID = "com.savezone.launcher"
 EXTENSION_ID = "mbjggcpmibennbgaghcfianjiohopfkd"
 
 
 def test_the_posix_host_launcher_exists_and_is_executable():
-    launcher = ROOT / "native_host.sh"
+    launcher = LINUX / "native_host.sh"
     assert launcher.is_file()
     assert os.access(launcher, os.X_OK), "Chrome can only execute a file with the x bit"
     body = launcher.read_text(encoding="utf-8")
@@ -47,7 +48,7 @@ def test_install_host_writes_manifests_for_browsers_that_exist(tmp_path):
     assert chrome.is_file() and brave.is_file()
     manifest = json.loads(chrome.read_text(encoding="utf-8"))
     assert manifest["name"] == HOST_ID
-    assert manifest["path"] == str(ROOT / "native_host.sh")
+    assert manifest["path"] == str(LINUX / "native_host.sh")
     assert manifest["type"] == "stdio"
     assert manifest["allowed_origins"] == [f"chrome-extension://{EXTENSION_ID}/"]
     assert not (home / ".config" / "chromium").exists(), "a browser that is not installed gets nothing"
@@ -75,7 +76,7 @@ def test_install_host_uses_the_macos_directories_under_darwin(tmp_path):
     assert manifest.is_file()
     data = json.loads(manifest.read_text(encoding="utf-8"))
     assert data["name"] == HOST_ID
-    assert data["path"] == str(ROOT / "native_host.sh")
+    assert data["path"] == str(LINUX / "native_host.sh")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the POSIX start path")
@@ -94,5 +95,5 @@ def test_the_host_starts_the_engine_with_the_shell_wrapper(monkeypatch):
     result = native_host.start_engine()
 
     assert result == {"ok": True, "running": True, "started": True}
-    assert calls and calls[0][0][:2] == ["/bin/bash", str(ROOT / "run_engine.sh")]
+    assert calls and calls[0][0][:2] == ["/bin/bash", str(LINUX / "run_engine.sh")]
     assert calls[0][1].get("start_new_session") is True

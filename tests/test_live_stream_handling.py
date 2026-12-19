@@ -176,9 +176,9 @@ def test_the_refusal_is_a_sentence_the_page_can_show():
     """LIVE_STREAM is one of the codes the overlay and the popup have words for."""
     from pathlib import Path
 
-    content = Path(__file__).resolve().parent.parent.joinpath("content.js").read_text(encoding="utf-8")
-    popup = Path(__file__).resolve().parent.parent.joinpath("popup.js").read_text(encoding="utf-8")
-    i18n = Path(__file__).resolve().parent.parent.joinpath("i18n.js").read_text(encoding="utf-8")
+    content = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "content.js").read_text(encoding="utf-8")
+    popup = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "popup.js").read_text(encoding="utf-8")
+    i18n = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "i18n.js").read_text(encoding="utf-8")
     assert "LIVE_STREAM: {" in content, "the overlay has words for a live broadcast"
     assert "This build cannot save a broadcast while it is running" in content
     assert "case 'LIVE_STREAM'" in popup, "the popup download path has words for it"
@@ -207,7 +207,7 @@ def test_the_code_list_is_not_empty():
 def test_every_engine_code_has_words_in_the_overlay():
     from pathlib import Path
 
-    content = Path(__file__).resolve().parent.parent.joinpath("content.js").read_text(encoding="utf-8")
+    content = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "content.js").read_text(encoding="utf-8")
     missing = [code for code in sorted(_engine_codes()) if f"{code}: {{" not in content]
     assert not missing, f"codes with no words in the player card: {missing}"
 
@@ -215,7 +215,7 @@ def test_every_engine_code_has_words_in_the_overlay():
 def test_every_engine_code_has_words_in_the_popup():
     from pathlib import Path
 
-    popup = Path(__file__).resolve().parent.parent.joinpath("popup.js").read_text(encoding="utf-8")
+    popup = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "popup.js").read_text(encoding="utf-8")
     missing = [code for code in sorted(_engine_codes()) if f"case '{code}'" not in popup]
     assert not missing, f"codes with no words in the popup: {missing}"
 
@@ -223,7 +223,7 @@ def test_every_engine_code_has_words_in_the_popup():
 def test_the_console_line_carries_the_sentence_too():
     from pathlib import Path
 
-    content = Path(__file__).resolve().parent.parent.joinpath("content.js").read_text(encoding="utf-8")
+    content = Path(__file__).resolve().parent.parent.joinpath("src", "extension", "content.js").read_text(encoding="utf-8")
     assert "ENGINE_FAILURE_TEXT[failureCode].title" in content, (
         "the logged line must end in the same words as the card"
     )

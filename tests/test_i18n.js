@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const i18nSrc = fs.readFileSync(path.join(root, 'i18n.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 
@@ -46,7 +46,7 @@ ok(docEl.lang === 'ar' && docEl.dir === 'rtl', 'ar sets lang=ar dir=rtl');
 const settings = els.find(e => e.key === 'settings');
 ok(settings && settings.textContent === 'الإعدادات', 'settings translated to Arabic');
 const runHtml = els.find(e => e.key === 'setup_run_html');
-ok(runHtml && runHtml.innerHTML.includes('<b>SETUP_Windows.cmd</b>') && runHtml.innerHTML.includes('شغّل'), 'html variant keeps markup, translates text');
+ok(runHtml && runHtml.innerHTML.includes('<b>launchers/windows/SETUP_Windows.cmd</b>') && runHtml.innerHTML.includes('شغّل'), 'html variant keeps markup, translates text');
 const linkPh = els.find(e => e.key === 'link_input_ph');
 ok(linkPh && /[\u0600-\u06FF]/.test(linkPh.attrs.placeholder), 'placeholder translated');
 ok(sandbox.szT('err_no_formats') === 'لا توجد صيغ قابلة للتحميل لهذا الرابط.', 'szT dynamic string in Arabic');

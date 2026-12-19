@@ -233,7 +233,7 @@ class TestRestartIntegration:
 
     def test_restart_function_exists_in_script(self):
         """Verify restart_server function exists."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -241,7 +241,7 @@ class TestRestartIntegration:
 
     def test_restart_logic_uses_correct_variables(self):
         """Verify restart logic uses correct variable names."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

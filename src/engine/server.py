@@ -1702,7 +1702,7 @@ def running_under_pytest() -> bool:
 
 def launcher_advice() -> str:
     """The sentence that names this platform's launcher, not Windows' everywhere."""
-    launcher = "START_SaveZone.cmd" if os.name == "nt" else "./run_engine.sh"
+    launcher = "launchers/windows/START_SaveZone.cmd" if os.name == "nt" else "./launchers/linux/run_engine.sh"
     return (
         "SaveZone was started without its launcher, so it cannot restart itself. "
         f"Start it with {launcher}."

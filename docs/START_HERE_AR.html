@@ -18,42 +18,42 @@
 <section class="card">
 <span class="badge">التجهيز لأول مرة</span>
 <h2 style="margin-top:12px">أسرع طريق لأول مرة (Brave)</h2>
-<ol class="steps"><li><strong>فك ضغط الملف كله في فولدر ثابت</strong> (مثلاً C:\SaveZone)، وبعدين دوس مرتين على <code>FIRST_RUN_Brave.cmd</code>.</li><li>هيفتح Brave على صفحة الإضافات وفولدر <code>extension</code>. فعّل <b>Developer mode</b> واضغط <b>Load unpacked</b> واختار فولدر extension. دي الخطوة اليدوية الوحيدة، المتصفح مش بيسمح بأتمتتها.</li><li>النافذة السوداء بتجهّز المحرك أول مرة بس (محتاج إنترنت وPython 3.10+) وبعدها تظهر <code>DONE</code>. المحرك بعدها بيشتغل في الخلفية من غير أي نافذة. تقدر تقفل النافذة. مش بيبدأ مع Windows إلا لو فعّلت ده بنفسك (ENABLE_StartAtLogin.cmd). حدّث صفحة YouTube.</li></ol>
+<ol class="steps"><li><strong>فك ضغط الملف كله في فولدر ثابت</strong> (مثلاً C:\SaveZone)، وبعدين دوس مرتين على <code>launchers/windows/FIRST_RUN_Brave.cmd</code>.</li><li>هيفتح Brave على صفحة الإضافات وفولدر <code>dist/extension</code>. فعّل <b>Developer mode</b> واضغط <b>Load unpacked</b> واختار فولدر dist/extension. دي الخطوة اليدوية الوحيدة، المتصفح مش بيسمح بأتمتتها.</li><li>النافذة السوداء بتجهّز المحرك أول مرة بس (محتاج إنترنت وPython 3.10+) وبعدها تظهر <code>DONE</code>. المحرك بعدها بيشتغل في الخلفية من غير أي نافذة. تقدر تقفل النافذة. مش بيبدأ مع Windows إلا لو فعّلت ده بنفسك (launchers/windows/ENABLE_StartAtLogin.cmd). حدّث صفحة YouTube.</li></ol>
 <p>الشرح التفصيلي تحت لو حبيت تعمل الخطوات بنفسك.</p>
 <h2>إيه الفرق بين التجهيز والتشغيل والإيقاف؟</h2>
-<table><tr><td><b>التجهيز (مرة واحدة)</b></td><td><code>FIRST_RUN_Brave.cmd</code>: يجهّز المحرك، ويسجّل تشغيله من المتصفح، ويشغّله في الخلفية.</td></tr>
-<tr><td><b>التشغيل في الخلفية</b></td><td><code>START_SaveZone.cmd</code>: من غير نافذة دايمة. والإضافة بتشغّله لوحدها لو كان واقف (عند فتح المتصفح أو فتح الإضافة).</td></tr>
-<tr><td><b>الإيقاف</b></td><td><code>STOP_SaveZone.cmd</code>: يوقف المحرك. الإضافة ممكن تشغّله تاني لما تحتاجه.</td></tr>
-<tr><td><b>منع التشغيل التلقائي كليًا</b></td><td><code>DISABLE_AutoStart_Completely.cmd</code>: يوقف المحرك ويلغي تشغيله من المتصفح ومن بداية Windows. للرجوع شغّل START أو FIRST_RUN تاني.</td></tr>
-<tr><td><b>اختياري: مع بداية Windows</b></td><td><code>ENABLE_StartAtLogin.cmd</code> للتفعيل، و<code>DISABLE_StartAtLogin.cmd</code> للإلغاء (من غير ما يمنع تشغيل المتصفح له).</td></tr>
-<tr><td><b>للتشخيص فقط</b></td><td><code>START_Visible_Debug.cmd</code>: تشغيل في نافذة ظاهرة.</td></tr></table>
+<table><tr><td><b>التجهيز (مرة واحدة)</b></td><td><code>launchers/windows/FIRST_RUN_Brave.cmd</code>: يجهّز المحرك، ويسجّل تشغيله من المتصفح، ويشغّله في الخلفية.</td></tr>
+<tr><td><b>التشغيل في الخلفية</b></td><td><code>launchers/windows/START_SaveZone.cmd</code>: من غير نافذة دايمة. والإضافة بتشغّله لوحدها لو كان واقف (عند فتح المتصفح أو فتح الإضافة).</td></tr>
+<tr><td><b>الإيقاف</b></td><td><code>launchers/windows/STOP_SaveZone.cmd</code>: يوقف المحرك. الإضافة ممكن تشغّله تاني لما تحتاجه.</td></tr>
+<tr><td><b>منع التشغيل التلقائي كليًا</b></td><td><code>launchers/windows/DISABLE_AutoStart_Completely.cmd</code>: يوقف المحرك ويلغي تشغيله من المتصفح ومن بداية Windows. للرجوع شغّل START أو FIRST_RUN تاني.</td></tr>
+<tr><td><b>اختياري: مع بداية Windows</b></td><td><code>launchers/windows/ENABLE_StartAtLogin.cmd</code> للتفعيل، و<code>launchers/windows/DISABLE_StartAtLogin.cmd</code> للإلغاء (من غير ما يمنع تشغيل المتصفح له).</td></tr>
+<tr><td><b>للتشخيص فقط</b></td><td><code>launchers/windows/START_Visible_Debug.cmd</code>: تشغيل في نافذة ظاهرة.</td></tr></table>
 <h2>الخطوات التفصيلية</h2>
 <ol class="steps">
 <li><strong>فك ضغط الملف بالكامل في فولدر ثابت.</strong><br>مثلاً <code>C:\SaveZone</code> أو فولدر عادي داخل حسابك. متشغّلوش من جوه الـ ZIP، وبلاش Program Files. خليك محتفظ بالفولدر بعد تركيب الإضافة.</li>
 <li><strong>جهّز المتطلبات.</strong><br>Windows 10 أو 11 بنظام 64-bit، ومتصفح Chrome أو Edge أو Brave، وPython بنظام 64-bit بإصدار 3.10 أو أحدث. يفضّل Python 3.12. لو مش موجود نزّله من <a href="https://www.python.org/">python.org</a> وفعّل اختيار إضافته لـ PATH أو تثبيت Python Launcher.</li>
-<li><strong>دوس مرتين على <code>SETUP_Windows.cmd</code>.</strong><br>الخطوة دي محتاجة إنترنت لتنزيل المكتبات. استنى رسالة <code>SETUP COMPLETE</code>. لو فيه خطأ النافذة هتفضل مفتوحة عشان تقدر تقراه. مش محتاج تشغيل كمسؤول.</li>
-<li><strong>ركّب إضافة المتصفح.</strong><br>اكتب <code>chrome://extensions</code> في Chrome أو <code>edge://extensions</code> في Edge أو <code>brave://extensions</code> في Brave. فعّل <b>Developer mode</b>، وبعدها <b>Load unpacked</b>، واختار فولدر <code>extension</code> اللي جوه المشروع، مش فولدر المشروع الكبير. لو عندك نسخة قديمة، عطّلها الأول لتجنب تشغيل نسختين.</li>
-<li><strong>دوس مرتين على <code>START_SaveZone.cmd</code>.</strong><br>المحرك بيشتغل في الخلفية من غير نافذة. افتح فيديو YouTube واعمل تحديث للصفحة، وبعدها افتح SaveZone من شريط الإضافات. المتصفح ممكن يطلب إذن الوصول للشبكة المحلية، راجع الطلب والسماح لموقع YouTube بيتيح له الوصول لخدمات محلية، مش SaveZone وحده. راجع الإذن قبل الموافقة.</li>
+<li><strong>دوس مرتين على <code>launchers/windows/SETUP_Windows.cmd</code>.</strong><br>الخطوة دي محتاجة إنترنت لتنزيل المكتبات. استنى رسالة <code>SETUP COMPLETE</code>. لو فيه خطأ النافذة هتفضل مفتوحة عشان تقدر تقراه. مش محتاج تشغيل كمسؤول.</li>
+<li><strong>ركّب إضافة المتصفح.</strong><br>اكتب <code>chrome://extensions</code> في Chrome أو <code>edge://extensions</code> في Edge أو <code>brave://extensions</code> في Brave. فعّل <b>Developer mode</b>، وبعدها <b>Load unpacked</b>، واختار فولدر <code>dist/extension</code> اللي جوه المشروع، مش فولدر المشروع الكبير. لو عندك نسخة قديمة، عطّلها الأول لتجنب تشغيل نسختين.</li>
+<li><strong>دوس مرتين على <code>launchers/windows/START_SaveZone.cmd</code>.</strong><br>المحرك بيشتغل في الخلفية من غير نافذة. افتح فيديو YouTube واعمل تحديث للصفحة، وبعدها افتح SaveZone من شريط الإضافات. المتصفح ممكن يطلب إذن الوصول للشبكة المحلية، راجع الطلب والسماح لموقع YouTube بيتيح له الوصول لخدمات محلية، مش SaveZone وحده. راجع الإذن قبل الموافقة.</li>
 <li><strong>جرّب فيديو قصير الأول.</strong><br>جرّب تشغيل الصوت، وبعدها تنزيل ملف واحد عندك حق استخدامه. التنزيل بيكون في فولدر Downloads الخاص بويندوز افتراضيًا، وتقدر تغيّره من إعدادات الإضافة. شوف الملف الناتج وشغّله قبل تنزيل قوائم كبيرة.</li>
 </ol>
 </section>
 <section class="card">
 <h2>الأزرار اللي هتحتاجها</h2>
 <table><thead><tr><th>الملف</th><th>بيعمل إيه؟</th></tr></thead><tbody>
-<tr><td><code>START_SaveZone.cmd</code></td><td>تشغيل المحرك. بعد التجهيز مش بيحتاج تنزيل المكتبات كل مرة. تشغيل المحتوى نفسه محتاج إنترنت.</td></tr>
-<tr><td><code>STOP_SaveZone.cmd</code></td><td>طلب إيقاف المحرك اللي شغّلته النسخة دي فقط. وقف التنزيلات أو استنى لحد ما تخلص قبل الإيقاف.</td></tr>
-<tr><td><code>DIAGNOSE_Windows.cmd</code></td><td>فحص Python والبيئة وحالة المحرك. ظهور المحرك offline وهو مقفول طبيعي.</td></tr>
-<tr><td><code>ENABLE_StartAtLogin.cmd</code></td><td>اختياري: يبدأ المحرك في نافذة مصغّرة مع دخولك لويندوز. بيتفعّل للمستخدم الحالي فقط ومن أول دخول تالي. متحركش فولدر المشروع بعد تفعيله.</td></tr>
-<tr><td><code>DISABLE_StartAtLogin.cmd</code></td><td>يلغي التشغيل مع دخول ويندوز، من غير حذف تنزيلاتك أو إعداداتك. استخدم STOP لو عايز تقفل المحرك الحالي كمان.</td></tr>
+<tr><td><code>launchers/windows/START_SaveZone.cmd</code></td><td>تشغيل المحرك. بعد التجهيز مش بيحتاج تنزيل المكتبات كل مرة. تشغيل المحتوى نفسه محتاج إنترنت.</td></tr>
+<tr><td><code>launchers/windows/STOP_SaveZone.cmd</code></td><td>طلب إيقاف المحرك اللي شغّلته النسخة دي فقط. وقف التنزيلات أو استنى لحد ما تخلص قبل الإيقاف.</td></tr>
+<tr><td><code>launchers/windows/DIAGNOSE_Windows.cmd</code></td><td>فحص Python والبيئة وحالة المحرك. ظهور المحرك offline وهو مقفول طبيعي.</td></tr>
+<tr><td><code>launchers/windows/ENABLE_StartAtLogin.cmd</code></td><td>اختياري: يبدأ المحرك في نافذة مصغّرة مع دخولك لويندوز. بيتفعّل للمستخدم الحالي فقط ومن أول دخول تالي. متحركش فولدر المشروع بعد تفعيله.</td></tr>
+<tr><td><code>launchers/windows/DISABLE_StartAtLogin.cmd</code></td><td>يلغي التشغيل مع دخول ويندوز، من غير حذف تنزيلاتك أو إعداداتك. استخدم STOP لو عايز تقفل المحرك الحالي كمان.</td></tr>
 </tbody></table>
 </section>
 <section class="card note">
 <h2>لو حاجة وقفت</h2>
 <p><b>Python مش موجود:</b> ثبّته، واقفل النافذة وافتح SETUP تاني. لو Python اتنقل أو اتمسح بعد التجهيز، وقف المحرك، وامسح فولدر <code>%LOCALAPPDATA%\SaveZone\runtime</code> فقط، وبعدها شغّل SETUP تاني.</p>
-<p><b>Engine offline:</b> الإضافة بتحاول تشغّل المحرك بنفسها في الخلفية. لو لسه offline شغّل <code>START_SaveZone.cmd</code> (من غير نافذة دايمة). للتشخيص: <code>START_Visible_Debug.cmd</code> بيشغّله في نافذة ظاهرة. تقدر تفتح <code>http://127.0.0.1:18743/ping</code> في المتصفح؛ لو المحرك شغال هتظهر بيانات حالته. لو ظهرت صفحة مختلفة، متقفلش عمليات عشوائية.</p>
+<p><b>Engine offline:</b> الإضافة بتحاول تشغّل المحرك بنفسها في الخلفية. لو لسه offline شغّل <code>launchers/windows/START_SaveZone.cmd</code> (من غير نافذة دايمة). للتشخيص: <code>launchers/windows/START_Visible_Debug.cmd</code> بيشغّله في نافذة ظاهرة. تقدر تفتح <code>http://127.0.0.1:18743/ping</code> في المتصفح؛ لو المحرك شغال هتظهر بيانات حالته. لو ظهرت صفحة مختلفة، متقفلش عمليات عشوائية.</p>
 <p><b>Port 18743 already in use:</b> لو نسخة SaveZone قديمة مفتوحة اقفل نافذتها. اللانشر الجديد مش بيقتل برنامج تاني لمجرد إنه بيستخدم نفس البورت.</p>
 <p><b>التنزيل أو التشغيل مش بيكمل:</b> YouTube ممكن يغيّر طريقته، أو يقيّد فيديوهات حسب الحساب والمنطقة. نجاح تشغيل المحرك مش ضمان إن كل فيديو وكل جودة متاحين. متعطّلش برنامج الحماية أو تحذيرات النظام. ابعت رسالة الخطأ للمراجعة بدل تنزيل ملفات عشوائية.</p>
-<p><b>تقرير كامل:</b> شغّل <code>SAVEZONE_REPORT.cmd</code> وافتح <code>SaveZone-report.txt</code> اللي هيظهر جنبه. التقرير بيحدد حالة الاتصال وهوية البرنامج المستمع وآخر رسائل السجلات، من غير إيقاف أي برنامج. راجعه قبل المشاركة.</p><p><b>Brave:</b> لو المحرك وصل READY لكن الصوت مش شغال، راجع إذن الشبكة المحلية لموقع YouTube فقط في إعدادات الموقع. متعطّلش Shields أو الحماية أو جدار النار بشكل عام. لو الإعداد مش ظاهر، ابعت إصدار المتصفح ورسالة الخطأ بدل تغيير flags عشوائيًا.</p><p><b>السجلات:</b> افتح <code>%LOCALAPPDATA%\SaveZone</code> من شريط عنوان File Explorer. هتلاقي <code>engine.log</code> و<code>supervisor.log</code>. راجعهم قبل المشاركة لأنهم ممكن يحتويوا أسماء ملفات أو مسارات خاصة.</p>
+<p><b>تقرير كامل:</b> شغّل <code>launchers/windows/SAVEZONE_REPORT.cmd</code> وافتح <code>SaveZone-report.txt</code> اللي هيظهر جنبه. التقرير بيحدد حالة الاتصال وهوية البرنامج المستمع وآخر رسائل السجلات، من غير إيقاف أي برنامج. راجعه قبل المشاركة.</p><p><b>Brave:</b> لو المحرك وصل READY لكن الصوت مش شغال، راجع إذن الشبكة المحلية لموقع YouTube فقط في إعدادات الموقع. متعطّلش Shields أو الحماية أو جدار النار بشكل عام. لو الإعداد مش ظاهر، ابعت إصدار المتصفح ورسالة الخطأ بدل تغيير flags عشوائيًا.</p><p><b>السجلات:</b> افتح <code>%LOCALAPPDATA%\SaveZone</code> من شريط عنوان File Explorer. هتلاقي <code>engine.log</code> و<code>supervisor.log</code>. راجعهم قبل المشاركة لأنهم ممكن يحتويوا أسماء ملفات أو مسارات خاصة.</p>
 </section>
 <section class="card">
 <h2>إيه اللي اتغير وإيه اللي لسه محتاج تجربة؟</h2>

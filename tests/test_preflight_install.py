@@ -23,7 +23,7 @@ import engine_updates
 import preflight_install
 import server
 
-ROOT = Path(server.__file__).resolve().parent
+from tests.paths import ENGINE, LINUX, ROOT, WINDOWS
 HTTP_AUTH = {"X-SaveZone-Auth": server.API_AUTH_TOKEN}
 
 
@@ -52,7 +52,7 @@ def test_the_preflight_never_imports_yt_dlp():
         "assert 'yt_dlp' not in sys.modules, 'preflight pulled yt_dlp in'\n"
         "print('clean')\n"
     )
-    out = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT,
+    out = subprocess.run([sys.executable, "-B", "-c", code], cwd=ENGINE,
                          capture_output=True, text=True, check=False)
     assert out.returncode == 0, out.stderr
     assert "clean" in out.stdout
@@ -64,15 +64,15 @@ def test_the_engine_process_does_import_yt_dlp():
 
 
 def test_the_launchers_run_the_preflight_before_the_engine(tmp_path, monkeypatch):
-    sh = (ROOT / "run_engine.sh").read_text(encoding="utf-8")
+    sh = (LINUX / "run_engine.sh").read_text(encoding="utf-8")
     assert "preflight_install.py" in sh
     assert sh.index("preflight_install\n") < sh.index("-m uvicorn server:app")
 
-    ps = (ROOT / "windows_supervisor.py").read_text(encoding="utf-8")
+    ps = (ENGINE / "windows_supervisor.py").read_text(encoding="utf-8")
     assert "preflight_install.py" in ps
     assert ps.index("preflight_install.py") < ps.index("subprocess.Popen(")
 
-    cmd = (ROOT / "START_SaveZone.cmd").read_text(encoding="utf-8", errors="replace")
+    cmd = (WINDOWS / "START_SaveZone.cmd").read_text(encoding="utf-8", errors="replace")
     assert "preflight_install.py" in cmd
 
 
@@ -273,6 +273,6 @@ def test_the_readme_discloses_the_downloads(name):
 
 def test_the_restart_refusal_names_the_right_launcher(monkeypatch):
     monkeypatch.setattr(server.os, "name", "posix")
-    assert "./run_engine.sh" in server.launcher_advice()
+    assert "./launchers/linux/run_engine.sh" in server.launcher_advice()
     monkeypatch.setattr(server.os, "name", "nt")
-    assert "START_SaveZone.cmd" in server.launcher_advice()
+    assert "launchers/windows/START_SaveZone.cmd" in server.launcher_advice()

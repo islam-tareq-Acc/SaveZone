@@ -11,14 +11,14 @@
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/audio-mode.png" alt="Audio mode on a YouTube video with the floating player and the popup" width="800">
+  <img src="docs/screenshots/audio-mode.png" alt="Audio mode on a YouTube video with the floating player and the popup" width="800">
 </p>
 
 <p align="center">
-  <img src="screenshots/download-formats.png" alt="The format table in the download panel" width="800">
+  <img src="docs/screenshots/download-formats.png" alt="The format table in the download panel" width="800">
 </p>
 
-> **Windows edition (latest release):** Start with [the Arabic first-run guide](START_HERE_AR.html); release history is in [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). Run `SETUP_Windows.cmd`, run `python -B build_extension.py` once (Windows: `SETUP_Windows.cmd` does it), then load the generated `extension` folder into Chrome/Edge/Brave, then run `START_SaveZone.cmd`. Windows does not require uv. Do not copy a virtual environment between computers or operating systems.
+> **Windows edition (latest release):** Start with [the Arabic first-run guide](docs/START_HERE_AR.html); release history is in [WINDOWS_CHANGES.md](docs/WINDOWS_CHANGES.md). Run `launchers/windows/SETUP_Windows.cmd`, run `python -B tools/build_extension.py` once (Windows: `launchers/windows/SETUP_Windows.cmd` does it), then load the generated `dist/extension` folder into Chrome/Edge/Brave, then run `launchers/windows/START_SaveZone.cmd`. Windows does not require uv. Do not copy a virtual environment between computers or operating systems.
 
 
 > 🇪🇬 **بالعربي؟** اقرأ الـ [README بالعربي](README.md) ←
@@ -45,8 +45,8 @@ The local engine runs on `http://127.0.0.1:18743`.
 - A Chromium browser at version **116 or newer** (the manifest's minimum; the `offscreen` API arrived in 109). Tested on Chrome and Brave on Linux, and partially on Windows 11. Edge and Arc are not yet verified.
 - **Platforms:** Linux and Windows are tested. macOS uses the same shell scripts and a launchd service, but it has not been run on a Mac yet — treat it as experimental.
 - Python **3.10+** (64-bit Python 3.12 recommended on Windows)
-- Optional but recommended on Mac/Linux: `uv` (package manager). Not needed on Windows: `SETUP_Windows.cmd` installs from `requirements-windows.txt` with pip
-- Network access on first setup (dependencies via `uv sync` on Mac/Linux, or `SETUP_Windows.cmd` on Windows)
+- Optional but recommended on Mac/Linux: `uv` (package manager). Not needed on Windows: `launchers/windows/SETUP_Windows.cmd` installs from `requirements-windows.txt` with pip
+- Network access on first setup (dependencies via `uv sync` on Mac/Linux, or `launchers/windows/SETUP_Windows.cmd` on Windows)
 - Dependency versions are pinned in `uv.lock` — `uv sync` installs the exact known-good set (verified with `yt-dlp 2026.10.26` on 2026-11-05)
 
 ---
@@ -58,28 +58,28 @@ The local engine runs on `http://127.0.0.1:18743`.
 1. Open `chrome://extensions`
 2. Enable Developer mode
 3. Click “Load unpacked”
-4. Run `python -B build_extension.py` once, then select the generated `extension` folder
+4. Run `python -B tools/build_extension.py` once, then select the generated `dist/extension` folder
 
 ### 2) Start the engine
 
 Quick start (with health monitoring / auto-restart):
-- Mac/Linux: `./run_engine.sh`
-- Windows: `START_SaveZone.cmd` (normal run) or `START_Visible_Debug.cmd` (visible window)
+- Mac/Linux: `./launchers/linux/run_engine.sh`
+- Windows: `launchers/windows/START_SaveZone.cmd` (normal run) or `launchers/windows/START_Visible_Debug.cmd` (visible window)
 
 One-shot foreground (for debugging):
-- Mac/Linux: `./start_audio_engine.sh` or `./run_engine.sh --foreground`
+- Mac/Linux: `./launchers/linux/start_audio_engine.sh` or `./launchers/linux/run_engine.sh --foreground`
 
 Install as a persistent service:
-- Mac/Linux: `./start_audio_engine.sh --install`
-- Uninstall: `./start_audio_engine.sh --uninstall`
-- Preflight checks: `./start_audio_engine.sh --doctor`
+- Mac/Linux: `./launchers/linux/start_audio_engine.sh --install`
+- Uninstall: `./launchers/linux/start_audio_engine.sh --uninstall`
+- Preflight checks: `./launchers/linux/start_audio_engine.sh --doctor`
 
 Let the popup start the engine (the **Start the engine** button):
-- Windows: already registered by `FIRST_RUN_Brave.cmd` / `START_SaveZone.cmd`.
-- Mac/Linux: register the native host once with `./start_audio_engine.sh --install-host` (remove it with `--uninstall-host`). Without it, start the engine with `./run_engine.sh`.
+- Windows: already registered by `launchers/windows/FIRST_RUN_Brave.cmd` / `launchers/windows/START_SaveZone.cmd`.
+- Mac/Linux: register the native host once with `./launchers/linux/start_audio_engine.sh --install-host` (remove it with `--uninstall-host`). Without it, start the engine with `./launchers/linux/run_engine.sh`.
 
 Windows:
-- Windows: `START_SaveZone.cmd` for daily use, `ENABLE_StartAtLogin.cmd` to start with Windows, `STOP_SaveZone.cmd` to stop it
+- Windows: `launchers/windows/START_SaveZone.cmd` for daily use, `launchers/windows/ENABLE_StartAtLogin.cmd` to start with Windows, `launchers/windows/STOP_SaveZone.cmd` to stop it
 
 Linux service notes:
 - Uses `systemd --user` when available.
@@ -89,8 +89,8 @@ Offline/locked-down machines:
 - Build the venv once on a machine with network: `uv sync --no-dev`
 - Copy the project (including `.venv`) to the target machine
 - Start without syncing:
-  - Mac/Linux: `./start_audio_engine.sh --no-sync`
-  - Windows: no uv needed. `SETUP_Windows.cmd` prepares a private environment in `%LOCALAPPDATA%\SaveZone\runtime`.
+  - Mac/Linux: `./launchers/linux/start_audio_engine.sh --no-sync`
+  - Windows: no uv needed. `launchers/windows/SETUP_Windows.cmd` prepares a private environment in `%LOCALAPPDATA%\SaveZone\runtime`.
 
 ---
 
@@ -133,12 +133,12 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 
 ## Troubleshooting
 
-- “Engine offline” in the extension: the Start button needs the native host, which Windows registers during setup. On Mac/Linux run `./start_audio_engine.sh --install-host` once, or start the engine by hand with `./run_engine.sh` (or `./start_audio_engine.sh --install` to register the service). On Windows: `START_SaveZone.cmd` after running `SETUP_Windows.cmd` once.
-- Port `18743` already in use: stop the existing engine (`./start_audio_engine.sh --uninstall` or `STOP_SaveZone.cmd`) or free the port.
+- “Engine offline” in the extension: the Start button needs the native host, which Windows registers during setup. On Mac/Linux run `./launchers/linux/start_audio_engine.sh --install-host` once, or start the engine by hand with `./launchers/linux/run_engine.sh` (or `./launchers/linux/start_audio_engine.sh --install` to register the service). On Windows: `launchers/windows/START_SaveZone.cmd` after running `launchers/windows/SETUP_Windows.cmd` once.
+- Port `18743` already in use: stop the existing engine (`./launchers/linux/start_audio_engine.sh --uninstall` or `launchers/windows/STOP_SaveZone.cmd`) or free the port.
 - `uv` not found:
   - Install `uv` yourself, or
   - Bootstrap it:
-    - Mac/Linux: `./start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
+    - Mac/Linux: `./launchers/linux/start_audio_engine.sh --bootstrap-uv` (requires `curl` + network)
 ## Signed-in downloads (the session cookie file)
 
 YouTube refuses some downloads on a connection it does not recognise ("Sign in to confirm you're not a bot"). SaveZone's answer is your own browser session, without exporting anything by hand:
@@ -164,7 +164,7 @@ Pasted links to other sites use the same feature. The first time you fetch a lin
   # then restart the engine (e.g. systemctl --user restart youtube-audio-engine)
   ```
 
-  Windows: bump the `yt-dlp` pin in `requirements-windows.txt`, run `SETUP_Windows.cmd` again, then `START_SaveZone.cmd`.
+  Windows: bump the `yt-dlp` pin in `requirements-windows.txt`, run `launchers/windows/SETUP_Windows.cmd` again, then `launchers/windows/START_SaveZone.cmd`.
 
   To switch the automatic update off, start the engine with `SAVEZONE_NO_UPDATE_CHECK=1`; it then only reports when the installed downloader is getting old.
 
@@ -180,8 +180,8 @@ Logs:
 ## Uninstall and cleanup
 
 1. Remove the extension from the browser's extensions page.
-2. Stop the engine: `STOP_SaveZone.cmd` on Windows, or `./start_audio_engine.sh --uninstall` on Mac/Linux.
-3. Stop it starting with the system: `DISABLE_AutoStart_Completely.cmd` on Windows.
+2. Stop the engine: `launchers/windows/STOP_SaveZone.cmd` on Windows, or `./launchers/linux/start_audio_engine.sh --uninstall` on Mac/Linux.
+3. Stop it starting with the system: `launchers/windows/DISABLE_AutoStart_Completely.cmd` on Windows.
 4. Delete the engine folders: `%LOCALAPPDATA%\SaveZone` and `%APPDATA%\SaveZone` on Windows, or `~/.local/state/savezone` and `~/.config/savezone` on Linux.
 5. Delete `.venv` from the project folder if you will not use it again.
 

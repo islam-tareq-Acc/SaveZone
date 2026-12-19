@@ -7,7 +7,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const source = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
 const popupSource = fs.readFileSync(path.join(root, 'popup.js'), 'utf8');
 

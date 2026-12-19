@@ -5,7 +5,10 @@
 
 set -o pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ENGINE_DIR="$PROJECT_DIR/src/engine"
+export PYTHONPATH="$ENGINE_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 # Prevent Python from creating __pycache__ (Chrome doesn't allow _ folders in extensions)
 export PYTHONDONTWRITEBYTECODE=1
@@ -38,7 +41,7 @@ have() {
 }
 
 show_help() {
-    echo "Usage: ./start_audio_engine.sh [OPTION]"
+    echo "Usage: ./launchers/linux/start_audio_engine.sh [OPTION]"
     echo ""
     echo "Options:"
     echo "  (none)      Start the engine in the foreground (manual)"
@@ -153,7 +156,7 @@ After=network.target
 [Service]
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=ENGINE_MODE=service
-ExecStart=/bin/bash "$PROJECT_DIR/run_engine.sh"
+ExecStart=/bin/bash "$PROJECT_DIR/launchers/linux/run_engine.sh"
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=1 2
@@ -177,7 +180,7 @@ linux_uninstall_via_systemd() {
 
 linux_install_via_crontab() {
     local tag="# savezone-youtube-audio-engine"
-    local cron_line="@reboot /bin/bash \"$PROJECT_DIR/run_engine.sh\" >/dev/null 2>&1 $tag"
+    local cron_line="@reboot /bin/bash \"$PROJECT_DIR/launchers/linux/run_engine.sh\" >/dev/null 2>&1 $tag"
 
     if ! command -v crontab >/dev/null 2>&1; then
         return 1
@@ -192,7 +195,7 @@ linux_install_via_crontab() {
 
     (echo "$existing"; echo "$cron_line") | crontab -
     # Start now as well.
-    /bin/bash "$PROJECT_DIR/run_engine.sh" >/dev/null 2>&1 || true
+    /bin/bash "$PROJECT_DIR/launchers/linux/run_engine.sh" >/dev/null 2>&1 || true
     return 0
 }
 
@@ -224,7 +227,7 @@ linux_install_via_xdg_autostart() {
     cat <<EOF > "$wrapper_sh"
 #!/usr/bin/env bash
 cd "$PROJECT_DIR" || exit 1
-exec /bin/bash "$PROJECT_DIR/run_engine.sh"
+exec /bin/bash "$PROJECT_DIR/launchers/linux/run_engine.sh"
 EOF
     chmod +x "$wrapper_sh" 2>/dev/null || true
 
@@ -238,7 +241,7 @@ NoDisplay=true
 EOF
 
     # Start now as well.
-    /bin/bash "$PROJECT_DIR/run_engine.sh" >/dev/null 2>&1 || true
+    /bin/bash "$PROJECT_DIR/launchers/linux/run_engine.sh" >/dev/null 2>&1 || true
     return 0
 }
 
@@ -343,7 +346,7 @@ install_service() {
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>$PROJECT_DIR/run_engine.sh</string>
+        <string>$PROJECT_DIR/launchers/linux/run_engine.sh</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -379,7 +382,7 @@ EOF
                 :
             else
                 echo "❌ Could not find a supported non-systemd autostart mechanism."
-                echo "Start manually with: ./run_engine.sh"
+                echo "Start manually with: ./launchers/linux/run_engine.sh"
                 exit 1
             fi
         fi
@@ -390,7 +393,7 @@ EOF
     
     echo "✅ Service registered and started!"
     echo "🏠 You can now close this terminal. The engine will run invisibly in the background."
-    echo "💡 To stop it, run: ./start_audio_engine.sh --uninstall"
+    echo "💡 To stop it, run: ./launchers/linux/start_audio_engine.sh --uninstall"
 }
 
 uninstall_service() {
@@ -439,7 +442,7 @@ host_manifest_dirs() {
 }
 
 install_native_host() {
-    chmod +x "$PROJECT_DIR/native_host.sh" 2>/dev/null || true
+    chmod +x "$PROJECT_DIR/launchers/linux/native_host.sh" 2>/dev/null || true
     local installed=0
     while IFS= read -r dir; do
         local parent
@@ -450,7 +453,7 @@ install_native_host() {
 {
   "name": "$HOST_NAME",
   "description": "Starts the SaveZone local engine in the background",
-  "path": "$PROJECT_DIR/native_host.sh",
+  "path": "$PROJECT_DIR/launchers/linux/native_host.sh",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
 }
@@ -551,17 +554,17 @@ if port_in_use 18743; then
     echo "Listening process(es):"
     port_listeners 18743
     echo ""
-    echo "Tip: Stop the existing process/service, then re-run ./start_audio_engine.sh"
+    echo "Tip: Stop the existing process/service, then re-run ./launchers/linux/start_audio_engine.sh"
     exit 1
 fi
 
 # 4. Launch the engine directly (Ctrl+C will kill everything)
 echo "✅ Everything is ready!"
 echo "📡 Starting server on http://127.0.0.1:18743"
-echo "💡 Pro-tip: Run './start_audio_engine.sh --install' to run permanently in background."
+echo "💡 Pro-tip: Run './launchers/linux/start_audio_engine.sh --install' to run permanently in background."
 echo "------------------------------------------"
 echo ""
 
 # Run uvicorn directly - Ctrl+C kills everything naturally
 # Keep terminal output quiet by default (no per-request access logs).
-exec "$PROJECT_DIR/.venv/bin/python" -m uvicorn server:app --host 127.0.0.1 --port 18743 --no-access-log
+exec "$PROJECT_DIR/.venv/bin/python" -m uvicorn server:app --app-dir "$PROJECT_DIR/src/engine" --host 127.0.0.1 --port 18743 --no-access-log

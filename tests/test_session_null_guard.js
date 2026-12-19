@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const content = fs.readFileSync(path.join(__dirname, '..', 'content.js'), 'utf8');
+const content = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension', 'content.js'), 'utf8');
 
 let pass = 0;
 function ok(cond, name, detail) {

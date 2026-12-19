@@ -131,7 +131,7 @@ class TestLockSystemIntegration:
 
     def test_script_exits_if_already_running(self, temp_dir: Path):
         """Script exits with code 2 if already running."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if not script_path.exists():
             pytest.skip("run_engine.sh not found")
@@ -162,7 +162,7 @@ class TestLockExitCodes:
     def test_exit_code_2_for_lock_conflict(self):
         """Verify exit code 2 is used for lock conflicts."""
         # This is a documentation test - verify the script uses correct exit code
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if not script_path.exists():
             pytest.skip("run_engine.sh not found")

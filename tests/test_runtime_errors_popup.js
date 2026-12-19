@@ -8,7 +8,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 

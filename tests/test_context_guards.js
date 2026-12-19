@@ -7,7 +7,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const content = fs.readFileSync(path.join(root, 'content.js'), 'utf8');
 const remote = fs.readFileSync(path.join(root, 'remote_audio.js'), 'utf8');
 

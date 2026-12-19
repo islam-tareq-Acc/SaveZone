@@ -1,7 +1,7 @@
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert/strict');
-const source = fs.readFileSync(require('path').join(__dirname, '..', 'content.js'), 'utf8');
+const source = fs.readFileSync(require('path').join(__dirname, '..', 'src', 'extension', 'content.js'), 'utf8');
 // Start at the context guards: the slice below the old start now calls them.
 const a = source.indexOf('  function hasExtensionContext(');
 const b = source.indexOf('  function clearPendingNavigationRetry(', a);

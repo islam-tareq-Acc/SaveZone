@@ -37,7 +37,7 @@ class TestServerStart:
     def test_server_start_spawns_background_process(self):
         """Server starts as background process."""
         # Verify uvicorn is launched in background with &
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -49,7 +49,7 @@ class TestServerStart:
         host = engine_config["SERVER_HOST"]
         port = engine_config["SERVER_PORT"]
 
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -59,7 +59,7 @@ class TestServerStart:
     def test_server_start_waits_for_ready(self):
         """Server start waits for server to be ready."""
         # Verify script waits after starting server
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -91,7 +91,7 @@ class TestServerStop:
     def test_graceful_shutdown_sends_sigterm(self):
         """Graceful shutdown sends SIGTERM to server."""
         # Verify kill -TERM is used
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -99,7 +99,7 @@ class TestServerStop:
 
     def test_force_shutdown_after_timeout(self):
         """Force shutdown sends SIGKILL after grace period."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -111,7 +111,7 @@ class TestServerStop:
 
         assert timeout == 10  # Default value
 
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
         if script_path.exists():
             content = script_path.read_text()
             assert "GRACEFUL_SHUTDOWN_TIMEOUT" in content
@@ -131,7 +131,7 @@ class TestServerStop:
 
     def test_cleanup_function_exists(self):
         """Verify cleanup function exists in script."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -199,7 +199,7 @@ class TestServerLifecycleIntegration:
 
     def test_script_handles_missing_pid_file(self):
         """Script handles missing PID file gracefully."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -208,7 +208,7 @@ class TestServerLifecycleIntegration:
 
     def test_start_server_function_structure(self):
         """Verify start_server function has correct structure."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

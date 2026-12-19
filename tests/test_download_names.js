@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const context = {};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'download_names.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'extension', 'download_names.js'), 'utf8'), context);
 const safe = context.saveZoneSafeTitle;
 assert.equal(safe('محاضرة في المحاسبة'), 'محاضرة في المحاسبة');
 assert.equal(safe('  hello.  '), 'hello');

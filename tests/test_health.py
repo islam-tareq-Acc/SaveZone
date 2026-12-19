@@ -216,7 +216,7 @@ class TestHealthCheckIntegration:
 
     def test_health_check_script_function_exists(self):
         """Verify check_health function exists in script."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if not script_path.exists():
             pytest.skip("run_engine.sh not found")
@@ -234,14 +234,14 @@ class TestHealthCheckIntegration:
         assert interval == 30  # Default value
 
         # Verify script uses this variable
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
         if script_path.exists():
             content = script_path.read_text()
             assert "HEALTH_CHECK_INTERVAL" in content
 
     def test_curl_command_format(self):
         """Verify curl command uses correct format."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if not script_path.exists():
             pytest.skip("run_engine.sh not found")

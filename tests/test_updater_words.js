@@ -8,7 +8,7 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert/strict');
 
-const popup = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+const popup = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension', 'popup.js'), 'utf8');
 
 function extract(name) {
   const start = popup.indexOf('function ' + name + '(');

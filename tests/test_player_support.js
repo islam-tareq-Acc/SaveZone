@@ -6,7 +6,7 @@ const vm = require('vm');
 const assert = require('assert/strict');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const source = fs.readFileSync(path.join(root, 'player_support.js'), 'utf8');
 const contentSource = fs.readFileSync(path.join(root, 'content.js'), 'utf8');
 

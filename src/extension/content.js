@@ -878,8 +878,8 @@ let preferredAudioLang = null;
       title: 'The audio engine is missing a component',
       message: 'ffmpeg is not available to the engine on this machine.',
       hint: IS_WINDOWS_PLATFORM
-        ? 'Run SETUP_Windows.cmd again, or run SAVEZONE_REPORT.cmd and share the report.'
-        : 'Run ./start_audio_engine.sh --doctor and share the output.'
+        ? 'Run launchers/windows/SETUP_Windows.cmd again, or run launchers/windows/SAVEZONE_REPORT.cmd and share the report.'
+        : 'Run ./launchers/linux/start_audio_engine.sh --doctor and share the output.'
     },
     ADULT_BLOCKED: {
       title: 'SaveZone does not play this',
@@ -896,8 +896,8 @@ let preferredAudioLang = null;
       title: 'SaveZone is running an older downloader',
       message: 'The engine keeps the copy of its YouTube downloader it started with. A newer one is installed but this process is still on the old one, which is what usually makes every audio format look blocked.',
       hint: IS_WINDOWS_PLATFORM
-        ? 'Restart the engine: run STOP_SaveZone.cmd, then START_SaveZone.cmd, then reload this page.'
-        : 'Restart the engine: stop it, run ./run_engine.sh, then reload this page.'
+        ? 'Restart the engine: run launchers/windows/STOP_SaveZone.cmd, then launchers/windows/START_SaveZone.cmd, then reload this page.'
+        : 'Restart the engine: stop it, run ./launchers/linux/run_engine.sh, then reload this page.'
     },
     STREAM_NO_AUDIO_TRACK: {
       title: 'This video has no audio track',
@@ -922,7 +922,7 @@ let preferredAudioLang = null;
     UNKNOWN_ERROR: {
       title: 'Audio mode could not start',
       message: 'The local engine could not prepare the audio for this video.',
-      hint: 'Try again. If it keeps happening, run SAVEZONE_REPORT.cmd and share the report.'
+      hint: 'Try again. If it keeps happening, run launchers/windows/SAVEZONE_REPORT.cmd and share the report.'
     }
   };
 
@@ -2677,7 +2677,7 @@ let preferredAudioLang = null;
 
     errorOverlay.querySelector('.error-text').textContent = errorInfo.title || 'Audio mode could not start';
     errorOverlay.querySelector('.error-message').textContent = errorInfo.message || 'The audio stream could not be loaded.';
-    errorOverlay.querySelector('.error-hint').textContent = errorInfo.hint || 'Run SAVEZONE_REPORT.cmd if this continues.';
+    errorOverlay.querySelector('.error-hint').textContent = errorInfo.hint || 'Run launchers/windows/SAVEZONE_REPORT.cmd if this continues.';
     playerEl.appendChild(errorOverlay);
 
     const retryBtn = document.getElementById('yt-error-retry-btn');
@@ -3003,8 +3003,8 @@ let preferredAudioLang = null;
           title: 'SaveZone could not reach the local engine',
           message: 'The engine that plays YouTube through SaveZone is not running.',
           hint: IS_WINDOWS_PLATFORM
-            ? 'Start it with START_SaveZone.cmd in the SaveZone folder, then try again.'
-            : 'Start it with ./run_engine.sh in the SaveZone folder, then try again.'
+            ? 'Start it with launchers/windows/START_SaveZone.cmd in the SaveZone folder, then try again.'
+            : 'Start it with ./launchers/linux/run_engine.sh in the SaveZone folder, then try again.'
         });
       }
       clearTimeout(timeout);
@@ -3956,7 +3956,7 @@ let preferredAudioLang = null;
         setUserFacingErrorState({
           title: 'The browser could not load audio',
           message: `Media error ${mediaCode}. The audio request failed or the format was not playable.`,
-          hint: 'Keep START open, check local-network permission for YouTube, then run SAVEZONE_REPORT.cmd if this continues.'
+          hint: 'Keep START open, check local-network permission for YouTube, then run launchers/windows/SAVEZONE_REPORT.cmd if this continues.'
         });
         reject(new Error('Audio load failed (media code ' + mediaCode + ')'));
       };

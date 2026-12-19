@@ -214,7 +214,7 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
     state_dir.mkdir(parents=True, exist_ok=True)
     lock = InstanceLock(state_dir / "supervisor.lock")
     if not lock.acquire():
-        print("SaveZone is already running. Use STOP_SaveZone.cmd to stop it.")
+        print("SaveZone is already running. Use launchers/windows/STOP_SaveZone.cmd to stop it.")
         return 2
     logger = logging.getLogger(f"savezone.{os.getpid()}")
     logger.setLevel(logging.INFO)
@@ -295,7 +295,7 @@ def run(state_dir: Path, port: int, service: bool = False) -> int:
                         break
                     time.sleep(0.25)
                 if ready:
-                    print("READY. Stop with Ctrl+C (if this window is visible) or STOP_SaveZone.cmd.", flush=True)
+                    print("READY. Stop with Ctrl+C (if this window is visible) or launchers/windows/STOP_SaveZone.cmd.", flush=True)
                     logger.info("Engine ready")
                     (state_dir / "engine.alert").unlink(missing_ok=True)
                     failures = 0

@@ -22,7 +22,7 @@ class TestOrphanDetection:
 
     def test_orphan_processes_detected(self):
         """Orphan uvicorn processes are detected."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -46,7 +46,7 @@ class TestOrphanDetection:
 
         assert port == 18743
 
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
         if script_path.exists():
             content = script_path.read_text()
 
@@ -60,7 +60,7 @@ class TestOrphanCleanup:
 
     def test_orphan_processes_are_killed(self):
         """Orphan processes are terminated."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -70,7 +70,7 @@ class TestOrphanCleanup:
 
     def test_graceful_kill_attempted_first(self):
         """Graceful kill (SIGTERM) is attempted before force kill."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -80,7 +80,7 @@ class TestOrphanCleanup:
 
     def test_force_kill_after_timeout(self):
         """Force kill (SIGKILL) used after graceful fails."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -106,7 +106,7 @@ class TestOrphanCleanupLogic:
 
     def test_cleanup_called_on_startup(self):
         """Orphan cleanup is called on startup."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -116,7 +116,7 @@ class TestOrphanCleanupLogic:
 
     def test_cleanup_orphans_function_exists(self):
         """cleanup_orphans function is defined."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -125,7 +125,7 @@ class TestOrphanCleanupLogic:
 
     def test_cleanup_reports_orphans_killed(self):
         """Cleanup reports how many orphans were killed."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -148,7 +148,7 @@ class TestPortAvailability:
 
     def test_port_check_before_start(self):
         """Port availability is checked before starting server."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -158,7 +158,7 @@ class TestPortAvailability:
 
     def test_cleanup_prevents_port_conflicts(self):
         """Orphan cleanup prevents port conflicts."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -173,7 +173,7 @@ class TestOrphanCleanupIntegration:
 
     def test_cleanup_function_has_correct_structure(self):
         """cleanup_orphans function has correct structure."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -185,7 +185,7 @@ class TestOrphanCleanupIntegration:
 
     def test_pgrep_command_format(self):
         """pgrep command uses correct format."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -195,7 +195,7 @@ class TestOrphanCleanupIntegration:
 
     def test_cleanup_excludes_current_script(self):
         """Current script process is excluded from orphan cleanup."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -205,7 +205,7 @@ class TestOrphanCleanupIntegration:
 
     def test_cleanup_logs_results(self):
         """Cleanup results are logged."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -215,7 +215,7 @@ class TestOrphanCleanupIntegration:
 
     def test_cleanup_handles_permission_errors(self):
         """Cleanup handles permission errors gracefully."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

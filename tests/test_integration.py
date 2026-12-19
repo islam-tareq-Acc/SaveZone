@@ -133,7 +133,7 @@ class TestConfigurationLoading:
 
     def test_configuration_variables_defined(self):
         """All required configuration variables are defined."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -171,7 +171,7 @@ class TestConfigurationLoading:
     def test_environment_variables_can_override(self):
         """Environment variables can override defaults."""
         # Test that script respects env vars
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -186,7 +186,7 @@ class TestExitCodes:
 
     def test_exit_code_0_clean_exit(self):
         """Exit code 0 for clean shutdown."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -194,7 +194,7 @@ class TestExitCodes:
 
     def test_exit_code_1_port_in_use(self):
         """Exit code 1 when port is already in use."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -203,7 +203,7 @@ class TestExitCodes:
 
     def test_exit_code_2_already_running(self):
         """Exit code 2 when already running."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -211,7 +211,7 @@ class TestExitCodes:
 
     def test_exit_code_3_failed_to_start(self):
         """Exit code 3 when failed to start server."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -219,7 +219,7 @@ class TestExitCodes:
 
     def test_exit_code_4_restart_limit_exceeded(self):
         """Exit code 4 when restart limit exceeded."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -232,7 +232,7 @@ class TestScriptStructure:
 
     def test_main_function_exists(self):
         """Main function or entry point exists."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -242,7 +242,7 @@ class TestScriptStructure:
 
     def test_help_option_works(self):
         """--help option is implemented."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -253,7 +253,7 @@ class TestScriptStructure:
 
     def test_foreground_mode_available(self):
         """--foreground mode is available."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -262,7 +262,7 @@ class TestScriptStructure:
 
     def test_script_is_executable(self):
         """Script has executable permission."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             import stat
@@ -274,7 +274,7 @@ class TestScriptStructure:
 
     def test_shebang_is_correct(self):
         """Script has correct shebang."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             first_line = script_path.read_text().split("\n")[0]
@@ -289,7 +289,7 @@ class TestMainLoop:
 
     def test_main_loop_exists(self):
         """Main monitoring loop is implemented."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -298,7 +298,7 @@ class TestMainLoop:
 
     def test_loop_checks_health_periodically(self):
         """Main loop checks health at intervals."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -308,7 +308,7 @@ class TestMainLoop:
 
     def test_loop_respects_should_run_flag(self):
         """Main loop respects shutdown flag."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -317,7 +317,7 @@ class TestMainLoop:
 
     def test_loop_detects_process_death(self):
         """Main loop detects when server process dies."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

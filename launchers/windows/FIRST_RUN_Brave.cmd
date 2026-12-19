@@ -23,16 +23,16 @@ if not defined PYOK (
 echo Python found.
 echo.
 echo Building the extension folder...
-py -3 -B "%~dp0build_extension.py" >nul 2>&1
-if not exist "%~dp0extension\manifest.json" python -B "%~dp0build_extension.py"
-if not exist "%~dp0extension\manifest.json" (
+py -3 -B "%~dp0..\..\tools\build_extension.py" >nul 2>&1
+if not exist "%~dp0..\..\dist\extension\manifest.json" python -B "%~dp0..\..\tools\build_extension.py"
+if not exist "%~dp0..\..\dist\extension\manifest.json" (
   echo Could not build the extension folder. Run SETUP_Windows.cmd and read the error.
   pause
   exit /b 1
 )
 echo ONE MANUAL STEP (the browser requires it, it cannot be automated):
 echo   1. Brave opens on the Extensions page. Turn on "Developer mode".
-echo   2. Click "Load unpacked" and choose the "extension" folder
+echo   2. Click "Load unpacked" and choose the "dist\extension" folder two levels up
 echo      (an Explorer window is opening on it).
 echo   3. Come back to this window. The engine setup runs below.
 echo.
@@ -43,7 +43,7 @@ if defined BRAVE (
 ) else (
   echo Brave was not found in the usual places. Open brave://extensions yourself.
 )
-start "" explorer.exe "%~dp0extension"
+start "" explorer.exe "%~dp0..\..\dist\extension"
 echo.
 echo First run downloads the engine libraries (internet needed, a few minutes).
 echo This window is only needed once. When it says DONE you can close it:

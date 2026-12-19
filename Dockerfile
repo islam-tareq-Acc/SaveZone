@@ -26,4 +26,4 @@ COPY --chown=user . .
 EXPOSE 7860
 
 # Run the application via 'uv run' to ensure the locked environment is used
-CMD ["uv", "run", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["uv", "run", "uvicorn", "server:app", "--app-dir", "src/engine", "--host", "0.0.0.0", "--port", "7860"]

@@ -24,7 +24,7 @@ class TestSignalHandlers:
 
     def test_sigterm_handler_registered(self):
         """SIGTERM triggers graceful shutdown."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -33,7 +33,7 @@ class TestSignalHandlers:
 
     def test_sigint_handler_registered(self):
         """SIGINT (Ctrl+C) triggers graceful shutdown."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -42,7 +42,7 @@ class TestSignalHandlers:
 
     def test_sigusr1_handler_registered(self):
         """SIGUSR1 triggers force restart."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -51,7 +51,7 @@ class TestSignalHandlers:
 
     def test_sighup_handler_registered(self):
         """SIGHUP triggers configuration reload."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -62,7 +62,7 @@ class TestSignalHandlers:
 
     def test_cleanup_called_on_all_signals(self):
         """Cleanup function is called for all shutdown signals."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -92,7 +92,7 @@ class TestSignalBehavior:
 
     def test_sigterm_waits_for_graceful_timeout(self):
         """SIGTERM waits for graceful shutdown before force kill."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -189,7 +189,7 @@ class TestSignalCleanup:
 
     def test_cleanup_releases_mutex_on_exit(self):
         """Cleanup releases mutex/lock on exit."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -203,7 +203,7 @@ class TestSignalIntegration:
 
     def test_signal_handlers_defined_in_script(self):
         """Verify signal handlers are properly defined."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -216,7 +216,7 @@ class TestSignalIntegration:
 
     def test_cleanup_function_calls_all_required_operations(self):
         """Verify cleanup function does all required operations."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -232,7 +232,7 @@ class TestSignalIntegration:
 
     def test_force_restart_function_exists(self):
         """Verify force_restart function exists."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -240,7 +240,7 @@ class TestSignalIntegration:
 
     def test_signal_exit_codes_defined(self):
         """Verify exit codes for signal handling are documented."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -251,7 +251,7 @@ class TestSignalIntegration:
 
     def test_trap_format_is_correct(self):
         """Verify trap command format is correct bash syntax."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

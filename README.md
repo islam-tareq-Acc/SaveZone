@@ -11,14 +11,14 @@
 ## صور
 
 <p align="center">
-  <img src="screenshots/audio-mode.png" alt="وضع الصوت في يوتيوب مع المشغل العائم والبوب أب" width="800">
+  <img src="docs/screenshots/audio-mode.png" alt="وضع الصوت في يوتيوب مع المشغل العائم والبوب أب" width="800">
 </p>
 
 <p align="center">
-  <img src="screenshots/download-formats.png" alt="جدول الصيغ في مدير التحميلات" width="800">
+  <img src="docs/screenshots/download-formats.png" alt="جدول الصيغ في مدير التحميلات" width="800">
 </p>
 
-> **نسخة ويندوز (أحدث إصدار):** افتح [START_HERE_AR.html](START_HERE_AR.html) الأول، وتاريخ كل إصدار في [WINDOWS_CHANGES.md](WINDOWS_CHANGES.md). شغّل `SETUP_Windows.cmd` مرة، وبعدها شغّل `python -B build_extension.py` مرة عشان يتعمل فولدر `extension`، وحمّله في المتصفح، وبعدها شغّل `START_SaveZone.cmd`. `uv` مش مطلوب على ويندوز. متنسخش `.venv` من جهاز أو نظام تاني.
+> **نسخة ويندوز (أحدث إصدار):** افتح [START_HERE_AR.html](docs/START_HERE_AR.html) الأول، وتاريخ كل إصدار في [WINDOWS_CHANGES.md](docs/WINDOWS_CHANGES.md). شغّل `launchers/windows/SETUP_Windows.cmd` مرة، وبعدها شغّل `python -B tools/build_extension.py` مرة عشان يتعمل فولدر `dist/extension`، وحمّله في المتصفح، وبعدها شغّل `launchers/windows/START_SaveZone.cmd`. `uv` مش مطلوب على ويندوز. متنسخش `.venv` من جهاز أو نظام تاني.
 
 
 > 🇬🇧 **English?** Read the [English README](README.en.md) →
@@ -46,8 +46,8 @@
 - متصفح Chromium إصدار **116** أو أحدث (ده الحد اللي في `manifest.json`؛ واجهة `offscreen` موجودة من 109). متجرب على Chrome وBrave على لينكس، وعلى ويندوز 11 بتجربة جزئية. Edge وArc لسه متجربوش رسميًا.
 - **المنصات:** لينكس وويندوز متجربين. ماك بيستخدم نفس سكريبتات الشل وخدمة launchd، بس لسه ما اتشغّلش على جهاز ماك — اعتبره تجريبي.
 - بايثون **3.10** أو أحدث، ويفضّل 3.12 بنظام 64-bit على ويندوز
-- `uv` (مدير باكدجات) — اختياري بس موصى بيه بشدة على ماك/لينكس. على ويندوز مش مطلوب: `SETUP_Windows.cmd` بينزّل الاعتماديات من `requirements-windows.txt` بالـ pip
-- نت أول مرة عشان تتثبت الاعتماديات (عن طريق `uv sync` على ماك/لينكس، أو `SETUP_Windows.cmd` على ويندوز)
+- `uv` (مدير باكدجات) — اختياري بس موصى بيه بشدة على ماك/لينكس. على ويندوز مش مطلوب: `launchers/windows/SETUP_Windows.cmd` بينزّل الاعتماديات من `requirements-windows.txt` بالـ pip
+- نت أول مرة عشان تتثبت الاعتماديات (عن طريق `uv sync` على ماك/لينكس، أو `launchers/windows/SETUP_Windows.cmd` على ويندوز)
 
 > 📌 نسخ الاعتماديات **مثبتة في `uv.lock`** — أمر `uv sync` بينزّل نفس النسخ المضمونة اللي اتجربت (آخر تحقق كان بـ `yt-dlp 2026.10.26` يوم 2026-11-05).
 
@@ -60,28 +60,28 @@
 1. افتح `chrome://extensions`
 2. فعّل **Developer mode** (وضع المطوّر)
 3. اضغط **Load unpacked** (تحميل غير مضغوط)
-4. شغّل `python -B build_extension.py` (مرة واحدة — أو `SETUP_Windows.cmd` على ويندوز) واختار فولدر `extension`
+4. شغّل `python -B tools/build_extension.py` (مرة واحدة — أو `launchers/windows/SETUP_Windows.cmd` على ويندوز) واختار فولدر `dist/extension`
 
 ### ٢) شغّل المحرك
 
 التشغيل السريع (مع مراقبة صحة السيرفر وإعادة تشغيل تلقائية):
-- ماك/لينكس: `./run_engine.sh`
-- ويندوز: `START_SaveZone.cmd` (تشغيل عادي) أو `START_Visible_Debug.cmd` (بشاشة ظاهرة)
+- ماك/لينكس: `./launchers/linux/run_engine.sh`
+- ويندوز: `launchers/windows/START_SaveZone.cmd` (تشغيل عادي) أو `launchers/windows/START_Visible_Debug.cmd` (بشاشة ظاهرة)
 
 تشغيل مرة واحدة في الوضع الظاهر (للتجريب):
-- ماك/لينكس: `./start_audio_engine.sh` أو `./run_engine.sh --foreground`
+- ماك/لينكس: `./launchers/linux/start_audio_engine.sh` أو `./launchers/linux/run_engine.sh --foreground`
 
 التثبيت كخدمة دائمة في الخلفية (بتفتح مع تشغيل الجهاز):
-- ماك/لينكس: `./start_audio_engine.sh --install`
-- إلغاء التثبيت: `./start_audio_engine.sh --uninstall`
-- فحص شامل للمتطلبات: `./start_audio_engine.sh --doctor`
+- ماك/لينكس: `./launchers/linux/start_audio_engine.sh --install`
+- إلغاء التثبيت: `./launchers/linux/start_audio_engine.sh --uninstall`
+- فحص شامل للمتطلبات: `./launchers/linux/start_audio_engine.sh --doctor`
 
 خلي البوب أب يشغّل المحرك (زرار **شغّل المحرك**):
-- ويندوز: متسجّل خلاص من `FIRST_RUN_Brave.cmd` / `START_SaveZone.cmd`.
-- ماك/لينكس: سجّل الـ native host مرة واحدة بـ `./start_audio_engine.sh --install-host` (وشيله بـ `--uninstall-host`). من غير كده شغّل المحرك بـ `./run_engine.sh`.
+- ويندوز: متسجّل خلاص من `launchers/windows/FIRST_RUN_Brave.cmd` / `launchers/windows/START_SaveZone.cmd`.
+- ماك/لينكس: سجّل الـ native host مرة واحدة بـ `./launchers/linux/start_audio_engine.sh --install-host` (وشيله بـ `--uninstall-host`). من غير كده شغّل المحرك بـ `./launchers/linux/run_engine.sh`.
 
 ويندوز:
-- ويندوز: `START_SaveZone.cmd` للتشغيل اليومي، و`ENABLE_StartAtLogin.cmd` للفتح مع الويندوز، و`STOP_SaveZone.cmd` للإيقاف
+- ويندوز: `launchers/windows/START_SaveZone.cmd` للتشغيل اليومي، و`launchers/windows/ENABLE_StartAtLogin.cmd` للفتح مع الويندوز، و`launchers/windows/STOP_SaveZone.cmd` للإيقاف
 
 ملاحظات خدمة لينكس:
 - بيستخدم `systemd --user` لو متاح
@@ -91,8 +91,8 @@
 - ابنِ البيئة مرة على جهاز فيه نت: `uv sync --no-dev`
 - انسخ المشروع كله (بما فيه `.venv`) للجهاز التاني
 - شغّل من غير sync:
-  - ماك/لينكس: `./start_audio_engine.sh --no-sync`
-  - ويندوز: مش محتاج uv. `SETUP_Windows.cmd` بيجهّز بيئة خاصة في `%LOCALAPPDATA%\SaveZone\runtime`.
+  - ماك/لينكس: `./launchers/linux/start_audio_engine.sh --no-sync`
+  - ويندوز: مش محتاج uv. `launchers/windows/SETUP_Windows.cmd` بيجهّز بيئة خاصة في `%LOCALAPPDATA%\SaveZone\runtime`.
 
 ---
 
@@ -134,12 +134,12 @@
 
 ## حل المشاكل
 
-- **"Engine offline" في الإضافة**: زرار التشغيل محتاج الـ native host، وويندوز بيسجّله وقت الإعداد. على ماك/لينكس شغّل `./start_audio_engine.sh --install-host` مرة واحدة، أو شغّل المحرك بإيدك بـ `./run_engine.sh` (أو ثبّته كخدمة بـ `--install`). على ويندوز: `START_SaveZone.cmd` بعد ما تشغّل `SETUP_Windows.cmd` مرة.
-- **البورت `18743` مشغول**: وقّف المحرك الشغال (`./start_audio_engine.sh --uninstall` أو `STOP_SaveZone.cmd`) أو حرر البورت.
+- **"Engine offline" في الإضافة**: زرار التشغيل محتاج الـ native host، وويندوز بيسجّله وقت الإعداد. على ماك/لينكس شغّل `./launchers/linux/start_audio_engine.sh --install-host` مرة واحدة، أو شغّل المحرك بإيدك بـ `./launchers/linux/run_engine.sh` (أو ثبّته كخدمة بـ `--install`). على ويندوز: `launchers/windows/START_SaveZone.cmd` بعد ما تشغّل `launchers/windows/SETUP_Windows.cmd` مرة.
+- **البورت `18743` مشغول**: وقّف المحرك الشغال (`./launchers/linux/start_audio_engine.sh --uninstall` أو `launchers/windows/STOP_SaveZone.cmd`) أو حرر البورت.
 - **`uv` مش موجود**:
   - ثبّته بنفسك، أو
   - خليه السكريبت يثبّته:
-    - ماك/لينكس: `./start_audio_engine.sh --bootstrap-uv` (محتاج `curl` + نت)
+    - ماك/لينكس: `./launchers/linux/start_audio_engine.sh --bootstrap-uv` (محتاج `curl` + نت)
 - **التحميلات بتفشل بـ `HTTP 403` / بتقف في نصها / الجودة نزلت 360p**:
 ## التحميل بجلسة مسجّلة (ملف الكوكيز)
 
@@ -166,7 +166,7 @@
   # وبعدين إعادة تشغيل المحرك (مثلًا: systemctl --user restart youtube-audio-engine)
   ```
 
-  ويندوز: غيّر رقم النسخة في `requirements-windows.txt` لآخر إصدار من `yt-dlp`، وشغّل `SETUP_Windows.cmd` تاني، وبعدها `START_SaveZone.cmd`.
+  ويندوز: غيّر رقم النسخة في `requirements-windows.txt` لآخر إصدار من `yt-dlp`، وشغّل `launchers/windows/SETUP_Windows.cmd` تاني، وبعدها `launchers/windows/START_SaveZone.cmd`.
 
   لحد ما التحديث يوصل، المحرك بينزل تلقائيًا لأفضل مصدر متاح (360p في الغالب)، فالتحميل غالبًا بيكمل بجودة أقل — بس ممكن يفشل لو كل المصادر اتحجبت (مع استخراج الصوت بـ ffmpeg لطلبات الصوت).
 - **التحميل مش بيبدأ خالص**: اتأكد إن المحرك شغال وبص على `engine.log` (الفايرول/الأنتي فايرس ممكن يمنع localhost على بعض الأنظمة).
@@ -180,8 +180,8 @@
 ## الإزالة والتنظيف
 
 1. شيل الإضافة من صفحة الإضافات في المتصفح (Remove).
-2. وقّف المحرك: `STOP_SaveZone.cmd` على ويندوز، أو `./start_audio_engine.sh --uninstall` على ماك/لينكس.
-3. امنع التشغيل التلقائي: `DISABLE_AutoStart_Completely.cmd` على ويندوز.
+2. وقّف المحرك: `launchers/windows/STOP_SaveZone.cmd` على ويندوز، أو `./launchers/linux/start_audio_engine.sh --uninstall` على ماك/لينكس.
+3. امنع التشغيل التلقائي: `launchers/windows/DISABLE_AutoStart_Completely.cmd` على ويندوز.
 4. امسح مجلدات المحرك: `%LOCALAPPDATA%\SaveZone` و`%APPDATA%\SaveZone` على ويندوز، أو `~/.local/state/savezone` و`~/.config/savezone` على لينكس.
 5. امسح `.venv` من فولدر المشروع لو مش هتستخدمه تاني.
 

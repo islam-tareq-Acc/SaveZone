@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const root = path.join(__dirname, '..');
+const root = require('./paths').extension;
 const source = fs.readFileSync(path.join(root, 'playback_speed.js'), 'utf8');
 const content = fs.readFileSync(path.join(root, 'content.js'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));

@@ -64,7 +64,7 @@ def start_engine() -> dict:
     else:
         # Linux and macOS use the shell wrapper: it runs the pre-flight, starts
         # uvicorn, forks its supervisor, and returns once the engine answers.
-        cmd = ["/bin/bash", str(HERE / "run_engine.sh")]
+        cmd = ["/bin/bash", str(HERE.parent.parent / "launchers" / "linux" / "run_engine.sh")]
         kwargs["start_new_session"] = True
     try:
         subprocess.Popen(cmd, **kwargs)

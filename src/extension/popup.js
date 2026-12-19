@@ -76,7 +76,7 @@ function engineOfflineActionText() {
     return szT(IS_WINDOWS_PLATFORM ? 'engine_offline_action' : 'engine_offline_action_unix');
   }
   return IS_WINDOWS_PLATFORM
-    ? "SaveZone's engine is not running. Start it with START_SaveZone.cmd."
+    ? "SaveZone's engine is not running. Start it with launchers/windows/START_SaveZone.cmd."
     : "SaveZone's engine is not running. Start it with ./run_engine.sh.";
 }
 
@@ -944,8 +944,8 @@ document.addEventListener('DOMContentLoaded', () => {
           warn.textContent = ' · ' + szT('engine_outdated');
           warn.style.color = '#c47f17';
           warn.title = data.ytdlp_age_days
-            ? 'yt-dlp is ' + data.ytdlp_age_days + ' days old — run START_SaveZone.cmd to update it'
-            : 'yt-dlp is old — run START_SaveZone.cmd to update it';
+            ? 'yt-dlp is ' + data.ytdlp_age_days + ' days old — run launchers/windows/START_SaveZone.cmd to update it'
+            : 'yt-dlp is old — run launchers/windows/START_SaveZone.cmd to update it';
           el.appendChild(warn);
         }
       }

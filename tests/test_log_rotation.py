@@ -128,7 +128,7 @@ class TestLogFormat:
     def test_log_entry_has_timestamp(self):
         """Log entries include timestamp."""
         # Verify timestamp format in script
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -192,7 +192,7 @@ class TestLogRotationIntegration:
 
     def test_rotate_logs_function_exists(self):
         """Verify rotate_logs function exists in script."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()
@@ -213,7 +213,7 @@ class TestLogRotationIntegration:
 
     def test_log_rotation_is_called_in_main_loop(self):
         """Verify log rotation is called during monitoring."""
-        script_path = Path(__file__).parent.parent / "run_engine.sh"
+        script_path = Path(__file__).parent.parent / "launchers" / "linux" / "run_engine.sh"
 
         if script_path.exists():
             content = script_path.read_text()

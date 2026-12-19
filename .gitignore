@@ -34,7 +34,12 @@ engine.lock
 # Tooling caches / generated
 .ruff_cache/
 .opencode/
+.zcode/
 .token-savior-cache.json
 
-# Built extension folder (python -B build_extension.py)
-extension/
+# Local agent tooling (not part of the project)
+AGENTS.md
+.gemini/
+
+# Built extension folder (python -B tools/build_extension.py)
+dist/

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import native_host
 
-ROOT = Path(__file__).resolve().parent.parent
-HOST = ROOT / "native_host.py"
+from tests.paths import ENGINE, ROOT
+HOST = ENGINE / "native_host.py"
 
 
 def frame(payload) -> bytes:

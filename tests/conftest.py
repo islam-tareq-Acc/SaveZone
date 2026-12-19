@@ -13,6 +13,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import sys
+from pathlib import Path
+
+# Sources moved into folders; tests import them by bare module name.
+_ROOT = Path(__file__).resolve().parent.parent
+for _folder in (_ROOT / "tools", _ROOT / "src" / "engine"):
+    if str(_folder) not in sys.path:
+        sys.path.insert(0, str(_folder))
+
 
 @pytest.fixture(autouse=True)
 def _reset_restart_state():

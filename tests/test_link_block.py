@@ -284,7 +284,7 @@ def test_block_code_never_reaches_the_popup_as_an_error_text():
 
 
 def test_user_facing_block_text_does_not_name_adult_sites():
-    src = (Path(__file__).resolve().parents[1] / "i18n.js").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "src" / "extension" / "i18n.js").read_text(encoding="utf-8")
     texts = re.findall(r"err_link_adult: '([^']*)'", src)
     assert len(texts) == 2
     for text in texts:
